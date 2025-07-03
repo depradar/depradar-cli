@@ -11,3 +11,98 @@
 <img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-AGPL%203.0-green?style=for-the-badge&labelColor=%23000000"></a>
 
 </div>
+
+## Overview
+
+DepRadar is a powerful CLI tool for secure, simplified dependency management. It scans your project's dependencies and provides insights by uploading results to the DepRadar platform, helping development teams monitor and manage their dependencies effectively.
+
+## Features
+
+- 📊 **Dependency Scanning**: Automatically scans your project's dependencies from package.json
+- 🔄 **Repository Integration**: Tracks dependencies across different repositories and branches
+- 🔒 **Security Monitoring**: View potential security issues in your dashboard
+- 📈 **Team Visibility**: Share dependency insights with your entire team
+
+## Benefits for Teams
+
+- **Visibility**: Get a complete picture of your dependency usage across projects
+- **Security**: Stay informed about vulnerabilities affecting your dependencies
+- **Consistency**: Ensure consistent dependency usage across repositories
+- **Optimization**: Identify opportunities to consolidate and update packages
+
+## Getting Started
+
+### Requirements
+
+- Node.js: ^18.18.0 or >=20.0.0
+- npm: >=8.12.1
+
+### Quick Setup
+
+1. Sign up for an account at [depradar.dev](https://depradar.dev) to generate your API key
+2. Set your API key as an environment variable:
+   ```bash
+   export DEPRADAR_API_KEY="your-api-key"
+   ```
+3. Run the scan in your project:
+   ```bash
+   npx depradar scan
+   ```
+4. View your insights at [depradar.dev/dashboard](https://depradar.dev/dashboard)
+
+## Usage
+
+DepRadar is designed to be run directly with npx without installation:
+
+```bash
+npx depradar scan [options]
+```
+
+### Options
+
+- `-k, --api-key <value>`: Your API key (using environment variable is recommended for security)
+- `-r, --repository <value>`: Repository name (optional, auto-detected when possible)
+- `-b, --branch <value>`: Branch name (optional, auto-detected when possible)
+- `-d, --dry-run`: Run scan without uploading results
+- `-v, --verbose`: Enable verbose logging
+
+### Environment Variables
+
+- `DEPRADAR_API_KEY`: Your DepRadar API key (recommended method for security)
+
+### CI/CD Integration
+
+For CI/CD environments, simply set the API key as a secure environment variable:
+
+```bash
+# API key should be set as a secret in your CI system
+npx depradar scan
+```
+
+For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://depradar.dev/docs/ci-cd-integration).
+
+## Dashboard
+
+After scanning, visit [depradar.dev/dashboard](https://depradar.dev/dashboard) to view your dependency insights, including:
+
+- Dependency versions across repositories
+- Security vulnerabilities
+- Outdated packages
+- Dependency usage patterns
+
+## Support
+
+- Documentation: [depradar.dev/docs](https://depradar.dev/docs)
+- Issues: [GitHub Issues](https://github.com/depradar/depradar-cli/issues)
+- Email: [info@depradar.dev](mailto:info@depradar.dev)
+
+## License
+
+This project is licensed under the GNU Affero General Public License v3.0 - see the [LICENSE](LICENSE) file for details.
+
+---
+
+<div align="center">
+  <p>© 2025 DepRadar. All rights reserved.</p>
+  <p>Made with ❤️ for the open source community</p>
+</div>
