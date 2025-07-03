@@ -30,8 +30,8 @@
     "url": "https://github.com/depradar/depradar-cli/issues"
   },
   "engines": {
-    "node": "^18.18.0 || >=20.0.0",
-    "npm": ">=8.12.1"
+    "node": "^16.14.0 || ^18.12.0 || >=20.0.0",
+    "npm": ">=7.0.0"
   },
   "bin": {
     "depradar": "dist/cli.js"
@@ -43,7 +43,15 @@
     "coverage": "jest --coverage"
   },
   "main": "dist/cli.js",
+  "module": "dist/cli.mjs",
   "types": "dist/cli.d.ts",
+  "exports": {
+    ".": {
+      "require": "./dist/cli.js",
+      "import": "./dist/cli.mjs",
+      "types": "./dist/cli.d.ts"
+    }
+  },
   "files": [
     "dist"
   ],

@@ -34,8 +34,8 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ### Requirements
 
-- Node.js: ^18.18.0 or >=20.0.0
-- npm: >=8.12.1
+- Node.js: ^16.14.0 or ^18.12.0 or >=20.0.0
+- npm: >=7.0.0
 
 ### Quick Setup
 

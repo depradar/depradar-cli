@@ -7,4 +7,12 @@ export default defineConfig({
   splitting: false,
   sourcemap: true,
   clean: true,
+  target: 'es2015',
+  esbuildOptions(options) {
+    options.supported = {
+      'dynamic-import': false,
+      'import-meta': false
+    };
+  },
+  noExternal: ['commander', 'yaml']
 });
