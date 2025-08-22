@@ -33,6 +33,10 @@ export default class DependencyScanner {
   public getDependencies(): ResultType {
     Print.log('Scanning for dependencies...', LogLevel.info);
 
+    if (!fs.existsSync('package.json')) {
+      throw new Error('No package.json file found in the current directory.');
+    }
+
     // Read package.json file and log out dependencies
     const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8')) as PackageJson;
 
