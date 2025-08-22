@@ -1,6 +1,6 @@
 import { LogLevel, Print } from './print';
 
-type ScanBody = {
+export type ScanBody = {
   repository: string;
   branch: string;
   components: {

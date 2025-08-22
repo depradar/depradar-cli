@@ -1,7 +1,8 @@
 import { Command } from 'commander';
 import { LogLevel, Print } from '@/utils/print';
 import DependencyScanner from '@/utils/dependencyScanner';
-import ApiHelper from '@/utils/apiHelper';
+import ApiHelper, { ScanBody } from '@/utils/apiHelper';
+import GitHelper from '@/utils/gitHelper';
 
 export function scanCommand(): Command {
   return new Command('scan')
@@ -15,26 +16,40 @@ export function scanCommand(): Command {
       const dependencyScanner = new DependencyScanner();
       const components = dependencyScanner.getDependencies();
 
-      Print.log('Found dependencies:', options.dryRun ? LogLevel.info : LogLevel.verbose);
-      Print.log(components, options.dryRun ? LogLevel.info : LogLevel.verbose);
+      Print.log('Found dependencies:', LogLevel.verbose);
+      Print.log(components, LogLevel.verbose);
 
-      // TODO: attempt to automatically get the repository and branch name
-      if (!options.repository || !options.branch) {
-        Print.log('Repository and branch name are required', LogLevel.error);
+      // Attempt to automatically get the repository and branch name
+      if (!options.repository) {
+        options.repository = GitHelper.getRepositoryName();
+      }
+      if (!options.branch) {
+        options.branch = GitHelper.getBranchName();
+      }
+
+      if (!options.repository) {
+        Print.log('Repository name is required', LogLevel.error);
+        return;
+      }
+      if (!options.branch) {
+        Print.log('Branch name is required', LogLevel.error);
         return;
       }
 
+      const result: ScanBody = {
+        repository: options.repository,
+        branch: options.branch,
+        components,
+      };
+
       if (options.dryRun) {
+        Print.log(result, LogLevel.info);
         Print.log('Running in dry-run mode, results will not be uploaded', LogLevel.info);
         return;
       }
 
       // Upload the results
       const apiHelper = new ApiHelper(options.apiKey);
-      await apiHelper.uploadScanResults({
-        repository: options.repository,
-        branch: options.branch,
-        components,
-      });
+      await apiHelper.uploadScanResults(result);
     });
 }
