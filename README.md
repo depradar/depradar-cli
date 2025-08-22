@@ -64,7 +64,8 @@ npx depradar scan [options]
 - `-r, --repository <value>`: Repository name (optional, auto-detected when possible)
 - `-b, --branch <value>`: Branch name (optional, auto-detected when possible)
 - `-d, --dry-run`: Run scan without uploading results
-- `-v, --verbose`: Enable verbose logging
+- `-v, --version`: Show version information
+- `--verbose`: Enable verbose logging
 
 ### Environment Variables
 

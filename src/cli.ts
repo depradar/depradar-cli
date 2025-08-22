@@ -3,10 +3,12 @@
 import { program } from 'commander';
 import { registerCommands } from '@/commands';
 import { LogLevel, Print } from '@/utils/print';
+import { version } from '../package.json';
 
 registerCommands(program);
 
-program.option('-v, --verbose', 'Enable verbose logging');
+program.version(version, '-v, --version');
+program.option('--verbose', 'Enable verbose logging');
 
 program.on('option:verbose', function () {
   Print.setLogLevel(LogLevel.verbose);
