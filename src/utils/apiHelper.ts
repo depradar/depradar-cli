@@ -16,7 +16,11 @@ export default class ApiHelper {
 
   constructor(private apiKey: string) {
     if (!this.apiKey) {
-      throw Error('No API key provided.');
+      throw Error(
+        `No API key provided. Please use the DEPRADAR_API_KEY environment variable or --api-key flag to provide your API key.
+
+Don't have an API key yet? You can get one by signing up at https://depradar.dev`
+      );
     }
   }
 
