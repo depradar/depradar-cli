@@ -58,10 +58,7 @@ Don't have an API key yet? You can get one by signing up at https://depradar.dev
             break;
           case 400:
             if (body.error) {
-              // Log out the messages
-              Object.values(body.error).forEach((error: any) => {
-                Print.log(error[0], LogLevel.error);
-              });
+              Print.log(body.error, LogLevel.error);
               break;
             }
 
