@@ -51,22 +51,9 @@ Don't have an API key yet? You can get one by signing up at https://depradar.dev
 
       if (error instanceof Response) {
         const body = await error.json();
-
-        switch (error.status) {
-          case 403:
-            Print.log('Authentication failed - check your API key and try again', LogLevel.error);
-            break;
-          case 400:
-            if (body.error) {
-              Print.log(body.error, LogLevel.error);
-              break;
-            }
-
-            Print.log(`Bad request: ${body}`, LogLevel.error);
-            break;
-          default:
-            Print.log(`Unexpected error: ${error.statusText} (${error.status})`, LogLevel.error);
-        }
+        Print.log(body.message || `Unexpected error: ${error.statusText} (${error.status})`, LogLevel.error);
+      } else {
+        Print.log(`Error: ${error}`, LogLevel.error);
       }
 
       return false;
