@@ -1,8 +1,10 @@
 import { Command } from 'commander';
 import { LogLevel, Print } from '@/utils/print';
-import DependencyScanner from '@/utils/dependencyScanner';
-import ApiHelper, { ScanBody } from '@/utils/apiHelper';
-import GitHelper from '@/utils/gitHelper';
+import LockFile from '@/libs/lockFile';
+import ApiHelper, { ScanBody } from '@/libs/apiClient';
+import GitHelper from '@/libs/gitHelper';
+import { Ecosystem } from '@/libs/types';
+import { buildTreeFromGraph } from '@/utils/treeBuilder';
 
 export function scanCommand(): Command {
   return new Command('scan')
@@ -14,11 +16,16 @@ export function scanCommand(): Command {
     .action(async (options) => {
       try {
         // Get the dependencies
-        const dependencyScanner = new DependencyScanner();
-        const components = dependencyScanner.getDependencies();
+        const lockFile = new LockFile();
 
-        Print.log('Found dependencies:', LogLevel.verbose);
-        Print.log(components, LogLevel.verbose);
+        if (!lockFile.dependencyGraph) {
+          throw new Error('No dependency graph could be constructed from the lock file');
+        }
+
+        // Print.log('Constructed dependency graph:', LogLevel.verbose);
+        // Print.log(graph, LogLevel.verbose);
+        Print.log('Found dependencies:', LogLevel.info);
+        Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
 
         // Attempt to automatically get the repository and branch name
         if (!options.repository) {
@@ -40,11 +47,12 @@ export function scanCommand(): Command {
         const result: ScanBody = {
           repository: options.repository,
           branch: options.branch,
-          components,
+          ecosystem: Ecosystem.NPM,
+          graph: lockFile.dependencyGraph,
         };
 
         if (options.dryRun) {
-          Print.log(result, LogLevel.info);
+          // Print.log(result, LogLevel.info);
           Print.log('Running in dry-run mode, results will not be uploaded', LogLevel.info);
           return;
         }

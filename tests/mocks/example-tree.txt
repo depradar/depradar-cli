@@ -1,0 +1,16 @@
+root
+├─ @edakzin/mapi@1.1.0
+│  ├─ @edakzin/mapi-darwin-arm64@1.1.0
+│  ├─ @edakzin/mapi-darwin-x64@1.1.0
+│  ├─ @edakzin/mapi-linux-arm64-gnu@1.1.0
+│  ├─ @edakzin/mapi-linux-x64-gnu@1.1.0
+│  ├─ @edakzin/mapi-win32-x64-msvc@1.1.0
+│  └─ undici-types@6.26.0
+├─ @types/node@24.12.4
+│  └─ undici-types@7.16.0
+├─ https-proxy-agent@9.0.0
+│  ├─ agent-base@9.0.0
+│  └─ debug@4.4.3
+│     └─ ms@2.1.3
+├─ undici-types@8.3.0
+└─ uuid@14.0.0

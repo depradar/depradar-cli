@@ -1,0 +1,133 @@
+{
+  "lockfileVersion": 1,
+  "configVersion": 0,
+  "workspaces": {
+    "": {
+      "name": "test-npm-repo",
+      "dependencies": {
+        "@edakzin/mapi": "^1.1.0",
+        "https-proxy-agent": "^9.0.0",
+        "undici-types": "^8.3.0",
+        "uuid": "^14.0.0",
+      },
+      "devDependencies": {
+        "@types/node": "^24.12.4",
+      },
+    },
+  },
+  "packages": {
+    "@edakzin/mapi": [
+      "@edakzin/mapi@1.1.0",
+      "",
+      {
+        "dependencies": { "undici-types": "^6.21.0" },
+        "optionalDependencies": {
+          "@edakzin/mapi-darwin-arm64": "1.1.0",
+          "@edakzin/mapi-darwin-x64": "1.1.0",
+          "@edakzin/mapi-linux-arm64-gnu": "1.1.0",
+          "@edakzin/mapi-linux-x64-gnu": "1.1.0",
+          "@edakzin/mapi-win32-x64-msvc": "1.1.0",
+        },
+      },
+      "sha512-dfGkg1t9hXRMgDon0OEe2D0aHx+wMDXvcPQQxS7dFyHQ7heeQjUH4Vd4+Xq/izZtEzMFrCPFKom5qT3wl2jtmg==",
+    ],
+
+    "@edakzin/mapi-darwin-arm64": [
+      "@edakzin/mapi-darwin-arm64@1.1.0",
+      "",
+      { "os": "darwin", "cpu": "arm64" },
+      "sha512-boku9cOygYZEdNX52k+t4O370128DNTWUE6oPFSz74mYs1IXUiEAJjgLHmnZtcUkrVDmnQzI2MTjTDs7q7/Dzw==",
+    ],
+
+    "@edakzin/mapi-darwin-x64": [
+      "@edakzin/mapi-darwin-x64@1.1.0",
+      "",
+      { "os": "darwin", "cpu": "x64" },
+      "sha512-BmRNb3Xa+TRTwKax0t5DK3dfN1fQOEHX01iSc3TBDWi9RMLB6myaGGboZ8id8Ql3SjHxs/gRBk1/6lGljEsSZA==",
+    ],
+
+    "@edakzin/mapi-linux-arm64-gnu": [
+      "@edakzin/mapi-linux-arm64-gnu@1.1.0",
+      "",
+      { "os": "linux", "cpu": "arm64" },
+      "sha512-seQYL7MR4+wYsKwtji1MXTegwxCPY3X4x0/hZT9Cs28bJ1cmNFO8neV0AMC6g1Y2MLUy7DwJ3OYmsBPhR5dsCA==",
+    ],
+
+    "@edakzin/mapi-linux-x64-gnu": [
+      "@edakzin/mapi-linux-x64-gnu@1.1.0",
+      "",
+      { "os": "linux", "cpu": "x64" },
+      "sha512-EFscdaueiJu3XYJbrzvmA8BK15erRuEsVAYLKx82MN4bsTnQCtXkYsJaQffLf9pYKTPo6P/RElCBa01qeywrcw==",
+    ],
+
+    "@edakzin/mapi-win32-x64-msvc": [
+      "@edakzin/mapi-win32-x64-msvc@1.1.0",
+      "",
+      { "os": "win32", "cpu": "x64" },
+      "sha512-4NzjDiIzRvHV+ECpVyFj7PSMiF59GwNtkDGsgfSt2lGJf+nZe+iCn3/YMJ7BuOeenG5oIupWx1zxjR9E42I2zQ==",
+    ],
+
+    "@types/node": [
+      "@types/node@24.12.4",
+      "",
+      { "dependencies": { "undici-types": "~7.16.0" } },
+      "sha512-GUUEShf+PBCGW2KaXwcIt3Yk+e3pkKwWKb9GSyM9WQVE+ep2jzmHdGsHzu4wgcZy5fN9FBdVzjpBQsYlpfpgLA==",
+    ],
+
+    "agent-base": [
+      "agent-base@9.0.0",
+      "",
+      {},
+      "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==",
+    ],
+
+    "debug": [
+      "debug@4.4.3",
+      "",
+      { "dependencies": { "ms": "^2.1.3" } },
+      "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+    ],
+
+    "https-proxy-agent": [
+      "https-proxy-agent@9.0.0",
+      "",
+      { "dependencies": { "agent-base": "9.0.0", "debug": "^4.3.4" } },
+      "sha512-/MVmHp58WkOypgFhCLk4fzpPcFQvTJ/e6LBI7irpIO2HfxUbpmYoHF+KzipzJpxxzJu7aJNWQ0xojJ/dzV2G5g==",
+    ],
+
+    "ms": [
+      "ms@2.1.3",
+      "",
+      {},
+      "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+    ],
+
+    "undici-types": [
+      "undici-types@8.3.0",
+      "",
+      {},
+      "sha512-j375ScV60dom+YkPFIfTLcOiPxkN/buHz5GobjLhixFuANaNs3C9l4GmrWqejgXWJ7BbJcFYpTEUkS1Ge8bpZQ==",
+    ],
+
+    "uuid": [
+      "uuid@14.0.0",
+      "",
+      { "bin": "dist-node/bin/uuid" },
+      "sha512-Qo+uWgilfSmAhXCMav1uYFynlQO7fMFiMVZsQqZRMIXp0O7rR7qjkj+cPvBHLgBqi960QCoo/PH2/6ZtVqKvrg==",
+    ],
+
+    "@edakzin/mapi/undici-types": [
+      "undici-types@6.26.0",
+      "",
+      {},
+      "sha512-anbjel3h0aEs7QuwKb3qbvApZmBE4lD0xonwP/6fOHvOj/1D3wmBWula2MOjOV2RRPOLnE9istBSlA+mqVhzMA==",
+    ],
+
+    "@types/node/undici-types": [
+      "undici-types@7.16.0",
+      "",
+      {},
+      "sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw==",
+    ],
+  },
+}

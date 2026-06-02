@@ -1,17 +1,13 @@
-import { LogLevel, Print } from './print';
+import { LogLevel, Print } from '../utils/print';
+import { DependencyGraph, Ecosystem } from './types';
 
 export type ScanBody = {
   repository: string;
   branch: string;
-  components: {
-    [key: string]: {
-      type: 'dependency' | 'devDependency' | 'peerDependency' | 'optionalDependency' | 'bundledDependency';
-      version: string;
-    };
-  };
+  ecosystem: Ecosystem;
+  graph: DependencyGraph;
 };
-
-export default class ApiHelper {
+export default class ApiClient {
   private readonly baseUrl = process.env.DEPRADAR_API_URL || 'https://depradar.dev';
 
   constructor(private apiKey: string) {
@@ -19,7 +15,7 @@ export default class ApiHelper {
       throw Error(
         `No API key provided. Please use the DEPRADAR_API_KEY environment variable or --api-key flag to provide your API key.
 
-Don't have an API key yet? You can get one by signing up at https://depradar.dev`
+Don't have an API key yet? You can get one by signing up at https://depradar.dev`,
       );
     }
   }
