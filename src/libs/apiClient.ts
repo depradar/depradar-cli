@@ -1,12 +1,15 @@
 import { LogLevel, Print } from '../utils/print';
 import { DependencyGraph, Ecosystem } from './types';
+import packageJson from '../../package.json';
 
 export type ScanBody = {
   repository: string;
   branch: string;
   ecosystem: Ecosystem;
   graph: DependencyGraph;
+  cliVersion?: string;
 };
+
 export default class ApiClient {
   private readonly baseUrl = process.env.DEPRADAR_API_URL || 'https://depradar.dev';
 
@@ -22,6 +25,11 @@ Don't have an API key yet? You can get one by signing up at https://depradar.dev
 
   async uploadScanResults(body: ScanBody): Promise<boolean> {
     try {
+      body = {
+        ...body,
+        cliVersion: packageJson.version,
+      };
+
       const url = `${this.baseUrl}/api/snapshot/create`;
       Print.log('Uploading scan results...', LogLevel.verbose);
       Print.log({ url, body }, LogLevel.verbose);
