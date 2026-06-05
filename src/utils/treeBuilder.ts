@@ -1,9 +1,9 @@
 import { DependencyEdge, DependencyGraph } from '@/libs/types';
 
-const rootComponentId = 'root';
+const rootComponentId = '';
 
 export function buildTreeFromGraph(graph: DependencyGraph): string {
-  const lines: string[] = [rootComponentId];
+  const lines: string[] = ['root'];
   const edges = graph.relationships.sort((a, b) => a.to.localeCompare(b.to));
 
   // Calculate minimum depth for each node (distance from root)

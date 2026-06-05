@@ -140,7 +140,7 @@ export default class PackageLockParser implements LockFileParser {
 
           // Always add the relationship, even if the component was already visited
           relationships.push({
-            from: packagePath ? `${extractPackageName(packagePath)}@${packageVersion}` : 'root',
+            from: packagePath ? `${extractPackageName(packagePath)}@${packageVersion}` : '', // Empty string for root
             to: depComponentId,
             type: RELATIONSHIP_TYPE_FIELD_MAPPING[dependencyField],
           });
