@@ -7,7 +7,7 @@ export default defineConfig({
   splitting: false,
   sourcemap: true,
   clean: true,
-  target: 'es2015',
+  target: 'node22',
   esbuildOptions(options) {
     options.supported = {
       'dynamic-import': false,
