@@ -1,8 +1,10 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { RelationshipType } from '@depradar/schema';
 import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
 import PnpmLockParser from '@/libs/lockFile/parsers/pnpmLockParser';
+import YarnLockParser, { parseClassicSyntax } from '@/libs/lockFile/parsers/yarnLockParser';
 import { LogLevel, Print } from '@/utils/print';
 import { edgeStrings, FIXTURES_DIR } from './fixtures';
 
@@ -19,6 +21,15 @@ afterEach(() => log.mockRestore());
 
 const warnings = () =>
   log.mock.calls.filter(([, level]) => level === LogLevel.warn).map(([message]) => String(message));
+
+function tempProject(files: Record<string, unknown>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), typeof content === 'string' ? content : JSON.stringify(content));
+  }
+  return dir;
+}
 
 const npmLock = (packages: Record<string, unknown>, lockfileVersion = 3) =>
   JSON.stringify({ name: 'project', lockfileVersion, packages });
@@ -198,6 +209,85 @@ describe('PnpmLockParser', () => {
   it('rejects malformed YAML and merge conflicts', () => {
     expect(() => parser.parse('importers:\n  .: [unclosed')).toThrow(/^Could not parse pnpm-lock.yaml/);
     expect(() => parser.parse("lockfileVersion: '9.0'\n<<<<<<< HEAD\n>>>>>>> main\n")).toThrow(/merge conflicts/);
+  });
+});
+
+describe('YarnLockParser', () => {
+  const parser = new YarnLockParser();
+
+  it('parses the yarn v1 syntax: quoted keys, several descriptors per entry, comments and CRLF', () => {
+    const parsed = parseClassicSyntax(
+      [
+        '# yarn lockfile v1',
+        '',
+        '"@scope/a@^1.0.0", "@scope/a@^1.1.0":',
+        '  version "1.2.0"',
+        '  dependencies:',
+        '    b "~2.0.0"',
+        '    "@scope/c" "npm:real@1.0.0"',
+        '',
+        'b@~2.0.0:',
+        '  version "2.0.1"',
+        '  resolved "https://example.com/b.tgz#sha"',
+      ].join('\r\n'),
+    );
+    expect(parsed).toEqual({
+      '"@scope/a@^1.0.0", "@scope/a@^1.1.0"': {
+        version: '1.2.0',
+        dependencies: { b: '~2.0.0', '@scope/c': 'npm:real@1.0.0' },
+      },
+      'b@~2.0.0': { version: '2.0.1', resolved: 'https://example.com/b.tgz#sha' },
+    });
+  });
+
+  it('resolves a yarn berry peer dependency from each parent that provides it', () => {
+    const entry = (name: string, version: string, extra: string[] = []) => [
+      `"${name}@npm:${version}":`,
+      `  version: ${version}`,
+      `  resolution: "${name}@npm:${version}"`,
+      ...extra,
+      '',
+    ];
+    const graph = parser.parse(
+      [
+        '__metadata:',
+        '  version: 8',
+        '',
+        '"app@workspace:.":',
+        '  version: 0.0.0-use.local',
+        '  resolution: "app@workspace:."',
+        '  dependencies:',
+        '    old-host: "npm:1.0.0"',
+        '    new-host: "npm:1.0.0"',
+        '',
+        ...entry('old-host', '1.0.0', ['  dependencies:', '    react: "npm:17.0.2"', '    plugin: "npm:1.0.0"']),
+        ...entry('new-host', '1.0.0', ['  dependencies:', '    react: "npm:18.3.1"', '    plugin: "npm:1.0.0"']),
+        ...entry('plugin', '1.0.0', ['  peerDependencies:', '    react: "*"']),
+        ...entry('react', '17.0.2'),
+        ...entry('react', '18.3.1'),
+      ].join('\n'),
+    );
+    expect(edgeStrings(graph)).toEqual(
+      expect.arrayContaining([
+        'plugin@1.0.0 -> react@17.0.2 [peerDependency]',
+        'plugin@1.0.0 -> react@18.3.1 [peerDependency]',
+      ]),
+    );
+  });
+
+  it('warns when a dependency in package.json is missing from yarn.lock', () => {
+    const dir = tempProject({
+      'package.json': { dependencies: { ms: '2.1.3', gone: '^1.0.0' }, optionalDependencies: { maybe: '^1.0.0' } },
+    });
+    const graph = parser.parse('# yarn lockfile v1\n\nms@2.1.3:\n  version "2.1.3"\n', { projectDir: dir });
+    expect(edgeStrings(graph)).toEqual(['(root) -> ms@2.1.3 [dependency]']);
+    expect(warnings()).toEqual([
+      'gone@^1.0.0 is required by the project but missing from yarn.lock; the lockfile may be out of date',
+    ]);
+  });
+
+  it('rejects malformed lockfiles', () => {
+    expect(() => parser.parse('# yarn lockfile v1\n\na@1:\n  version\n')).toThrow(/unexpected line 4/);
   });
 });
 
