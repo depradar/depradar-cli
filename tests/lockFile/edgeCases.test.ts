@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { RelationshipType } from '@depradar/schema';
 import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
+import PnpmLockParser from '@/libs/lockFile/parsers/pnpmLockParser';
 import { LogLevel, Print } from '@/utils/print';
 import { edgeStrings, FIXTURES_DIR } from './fixtures';
 
@@ -127,6 +128,76 @@ describe('PackageLockParser', () => {
     expect(() => parser.parse('{\n<<<<<<< HEAD\n  "a": 1\n=======\n  "a": 2\n>>>>>>> main\n}')).toThrow(
       'package-lock.json contains unresolved git merge conflicts',
     );
+  });
+});
+
+describe('PnpmLockParser', () => {
+  const parser = new PnpmLockParser();
+
+  it('reads the project document when pnpm writes a separate config document first', () => {
+    const graph = parser.parse(
+      [
+        '---',
+        "lockfileVersion: '9.0'",
+        'importers:',
+        '  .:',
+        '    configDependencies:',
+        '      pnpm-plugin: { specifier: 1.0.0, version: 1.0.0 }',
+        '---',
+        "lockfileVersion: '9.0'",
+        'importers:',
+        '  .:',
+        '    dependencies:',
+        '      ms: { specifier: ^2.1.0, version: 2.1.3 }',
+        'packages:',
+        '  ms@2.1.3:',
+        '    resolution: { integrity: sha512-x }',
+        'snapshots:',
+        '  ms@2.1.3: {}',
+      ].join('\n'),
+    );
+    expect(edgeStrings(graph)).toEqual(['(root) -> ms@2.1.3 [dependency]']);
+  });
+
+  it('skips linked directories and warns about missing packages', () => {
+    const graph = parser.parse(
+      [
+        "lockfileVersion: '9.0'",
+        'importers:',
+        '  .:',
+        '    dependencies:',
+        '      local: { specifier: link:../local, version: link:../local }',
+        '      gone: { specifier: ^1.0.0, version: 1.0.0 }',
+        '    optionalDependencies:',
+        '      maybe: { specifier: ^1.0.0, version: 1.0.0 }',
+        'packages: {}',
+        'snapshots: {}',
+      ].join('\n'),
+    );
+    expect(graph).toEqual({ components: [], relationships: [] });
+    expect(warnings()).toEqual([
+      'gone@1.0.0 is required by the project but missing from pnpm-lock.yaml; the lockfile may be out of date',
+    ]);
+  });
+
+  it('reads versions like 1.10 as strings, not numbers', () => {
+    const graph = parser.parse(
+      [
+        "lockfileVersion: '9.0'",
+        'importers:',
+        '  .:',
+        '    dependencies:',
+        '      a: { specifier: 1.10, version: 1.10 }',
+        'snapshots:',
+        '  a@1.10: {}',
+      ].join('\n'),
+    );
+    expect(graph.components.map((c) => c.id)).toEqual(['a@1.10']);
+  });
+
+  it('rejects malformed YAML and merge conflicts', () => {
+    expect(() => parser.parse('importers:\n  .: [unclosed')).toThrow(/^Could not parse pnpm-lock.yaml/);
+    expect(() => parser.parse("lockfileVersion: '9.0'\n<<<<<<< HEAD\n>>>>>>> main\n")).toThrow(/merge conflicts/);
   });
 });
 
