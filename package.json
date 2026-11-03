@@ -1,9 +1,9 @@
 {
   "name": "depradar",
-  "version": "0.0.1",
+  "version": "0.1.0-alpha.0",
   "description": "Secure, simplified dependency management for developers",
-  "main": "index.js",
-  "scripts": {},
+  "homepage": "https://depradar.dev",
+  "license": "AGPL-3.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/depradar/depradar-cli.git"
@@ -26,9 +26,52 @@
       "url": "https://github.com/maddirtmonkey"
     }
   ],
-  "license": "AGPL-3.0",
   "bugs": {
     "url": "https://github.com/depradar/depradar-cli/issues"
   },
-  "homepage": "https://depradar.dev"
+  "engines": {
+    "node": "^16.14.0 || ^18.12.0 || >=20.0.0",
+    "npm": ">=7.0.0"
+  },
+  "bin": {
+    "depradar": "dist/cli.js"
+  },
+  "scripts": {
+    "build:schema": "npm run build -w @depradar/schema",
+    "build": "npm run build:schema && tsup",
+    "watch": "tsup --watch",
+    "pretest": "npm run build:schema",
+    "test": "jest",
+    "coverage": "npm run build:schema && jest --coverage"
+  },
+  "main": "dist/cli.js",
+  "module": "dist/cli.mjs",
+  "types": "dist/cli.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/cli.d.ts",
+      "require": "./dist/cli.js",
+      "import": "./dist/cli.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "@depradar/schema": "^0.1.0",
+    "@types/jest": "^30.0.0",
+    "jest": "^30.4.2",
+    "ts-jest": "^29.4.11",
+    "ts-node": "^10.9.2",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
+  },
+  "dependencies": {
+    "commander": "^14.0.3",
+    "yaml": "^2.9.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ]
 }
