@@ -1,9 +1,9 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src'],
-  format: ['cjs', 'esm'], // Build for commonJS and ESmodules
-  dts: true, // Generate declaration file (.d.ts)
+  // The CLI is the only entry point: everything else is bundled into it.
+  entry: ['src/cli.ts'],
+  format: ['cjs'],
   splitting: false,
   sourcemap: true,
   clean: true,
