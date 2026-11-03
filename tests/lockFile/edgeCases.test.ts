@@ -5,6 +5,7 @@ import { RelationshipType } from '@depradar/schema';
 import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
 import PnpmLockParser from '@/libs/lockFile/parsers/pnpmLockParser';
 import YarnLockParser, { parseClassicSyntax } from '@/libs/lockFile/parsers/yarnLockParser';
+import BunLockParser, { parseJsonWithTrailingCommas } from '@/libs/lockFile/parsers/bunLockParser';
 import { LogLevel, Print } from '@/utils/print';
 import { edgeStrings, FIXTURES_DIR } from './fixtures';
 
@@ -310,6 +311,52 @@ describe('YarnLockParser', () => {
 
   it('rejects malformed lockfiles', () => {
     expect(() => parser.parse('# yarn lockfile v1\n\na@1:\n  version\n')).toThrow(/unexpected line 4/);
+  });
+});
+
+describe('BunLockParser', () => {
+  const parser = new BunLockParser();
+
+  it('strips trailing commas without touching strings', () => {
+    expect(parseJsonWithTrailingCommas('{ "a": [1, 2,], "b": "x,}", "c": "say \\"hi\\",]", }')).toEqual({
+      a: [1, 2],
+      b: 'x,}',
+      c: 'say "hi",]',
+    });
+  });
+
+  it("attributes a file: directory dependency's dependencies to the project", () => {
+    const graph = parser.parse(
+      JSON.stringify({
+        lockfileVersion: 1,
+        workspaces: { '': { dependencies: { 'local-lib': 'file:../local-lib' } } },
+        packages: {
+          'local-lib': ['local-lib@file:../local-lib', { dependencies: { ms: '^2.0.0' } }],
+          ms: ['ms@2.1.3', '', {}, 'sha512-x'],
+        },
+      }),
+    );
+    expect(edgeStrings(graph)).toEqual(['(root) -> ms@2.1.3 [dependency]']);
+  });
+
+  it('keeps a non-registry version it cannot shorten', () => {
+    const graph = parser.parse(
+      JSON.stringify({
+        lockfileVersion: 1,
+        workspaces: { '': { dependencies: { lib: 'github:owner/lib#v1' } } },
+        packages: { lib: ['lib@github:owner/lib#abc1234', {}, 'owner-lib-abc1234'] },
+      }),
+    );
+    expect(graph.components.map((c) => c.id)).toEqual(['lib@github:owner/lib#abc1234']);
+  });
+
+  it('warns when the lockfile format is newer than it knows', () => {
+    parser.parse(JSON.stringify({ lockfileVersion: 3, workspaces: {}, packages: {} }));
+    expect(warnings()[0]).toMatch(/lockfileVersion 3 is newer/);
+  });
+
+  it('rejects malformed lockfiles', () => {
+    expect(() => parser.parse('{ "packages": ')).toThrow(/^Could not parse bun.lock/);
   });
 });
 
