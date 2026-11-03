@@ -240,6 +240,28 @@ describe('YarnLockParser', () => {
     });
   });
 
+  it('infers direct dependencies for a yarn v1 lockfile without package.json', () => {
+    const content = fs.readFileSync(path.join(FIXTURES_DIR, 'workspaces/yarn@1.22.22/yarn.lock'), 'utf8');
+    const rootEdges = edgeStrings(parser.parse(content)).filter((e) => e.startsWith('(root)'));
+    expect(rootEdges).toEqual([
+      '(root) -> @types/ms@2.1.0 [dependency]',
+      '(root) -> debug@4.4.1 [dependency]',
+      '(root) -> ms@2.0.0 [dependency]',
+      // ms@2.1.3 is missing: debug depends on it too, so it cannot be told apart from a transitive one
+      '(root) -> react@19.1.0 [dependency]',
+      '(root) -> use-sync-external-store@1.5.0 [dependency]',
+    ]);
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it('falls back to the lockfile alone for yarn berry without package.json', () => {
+    const content = fs.readFileSync(path.join(FIXTURES_DIR, 'basic/yarn@4.18.1/yarn.lock'), 'utf8');
+    const edges = edgeStrings(parser.parse(content));
+    // Optional is recorded in dependenciesMeta; dev is not recorded at all.
+    expect(edges).toContain('(root) -> fsevents@2.3.3 [optionalDependency]');
+    expect(edges).toContain('(root) -> @types/ms@2.1.0 [dependency]');
+  });
+
   it('resolves a yarn berry peer dependency from each parent that provides it', () => {
     const entry = (name: string, version: string, extra: string[] = []) => [
       `"${name}@npm:${version}":`,

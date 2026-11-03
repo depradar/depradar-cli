@@ -1,4 +1,4 @@
-import { dependencyGraphSchema, ROOT_COMPONENT_ID } from '@depradar/schema';
+import { dependencyGraphSchema, DependencyGraph, ROOT_COMPONENT_ID } from '@depradar/schema';
 import { edgeStrings, Fixture, loadFixtures, reachableFrom } from './fixtures';
 import { LogLevel, Print } from '@/utils/print';
 
@@ -9,9 +9,15 @@ import { LogLevel, Print } from '@/utils/print';
  * install something different; those differences are spelled out below.
  */
 
-/** npm 6 and pnpm 7 do not install a peer dependency the project does not list itself. */
+/** npm 6, pnpm 7 and yarn do not install a peer dependency the project does not list itself. */
 const autoInstallsPeers = (f: Fixture) =>
-  !((f.manager === 'npm' && f.major < 7) || (f.manager === 'pnpm' && f.major < 8));
+  !(f.manager === 'yarn' || (f.manager === 'npm' && f.major < 7) || (f.manager === 'pnpm' && f.major < 8));
+
+/** yarn v1 lockfiles do not record peer dependencies at all. */
+const recordsPeers = (f: Fixture) => !(f.manager === 'yarn' && f.major === 1);
+
+/** yarn berry adds node-gyp to packages with install scripts (fsevents here). */
+const injectsNodeGyp = (f: Fixture) => f.manager === 'yarn' && f.major >= 2;
 
 const BASIC_EDGES = [
   '(root) -> @edakzin/mapi@1.1.3 [dependency]',
@@ -54,6 +60,17 @@ const WORKSPACES_EDGES = [
 ];
 const WORKSPACES_PEER_EDGE = 'use-sync-external-store@1.5.0 -> react@19.1.0 [peerDependency]';
 
+/** The graph without the edge to node-gyp and the edges inside node-gyp's own dependency tree. */
+function withoutNodeGypTree(graph: DependencyGraph): DependencyGraph {
+  const nodeGyp = graph.components.find((c) => c.name === 'node-gyp');
+  if (!nodeGyp) return graph;
+  const tree = reachableFrom(graph, nodeGyp.id);
+  return {
+    ...graph,
+    relationships: graph.relationships.filter((r) => r.to !== nodeGyp.id && !tree.has(r.from)),
+  };
+}
+
 beforeAll(() => Print.setLogLevel(LogLevel.error));
 afterAll(() => Print.setLogLevel(LogLevel.info));
 
@@ -63,6 +80,7 @@ describe('lockfile fixtures', () => {
   it.each([
     ['npm', ['6.14.18', '8.19.4', '10.9.4', '12.2.1']],
     ['pnpm', ['7.33.5', '8.15.9', '9.15.9', '10.34.9', '12.16.1']],
+    ['yarn', ['1.22.22', '2.4.3', '3.8.7', '4.18.1']],
   ])('cover every supported %s version', (manager, versions) => {
     const covered = allFixtures.filter((f) => f.scenario === 'basic' && f.manager === manager).map((f) => f.version);
     expect(covered.sort()).toEqual([...versions].sort());
@@ -152,7 +170,12 @@ describe.each(loadFixtures('basic').map((f) => [f.label, f] as const))('basic pr
 
   it('matches the expected graph', () => {
     const expected = autoInstallsPeers(fixture) ? [...BASIC_EDGES, BASIC_PEER_EDGE] : BASIC_EDGES;
-    expect(edges).toEqual([...expected].sort());
+    if (injectsNodeGyp(fixture)) {
+      expect(edges.some((e) => /^fsevents@2\.3\.3 -> node-gyp@\S+ \[dependency\]$/.test(e))).toBe(true);
+      expect(edgeStrings(withoutNodeGypTree(graph))).toEqual([...expected].sort());
+    } else {
+      expect(edges).toEqual([...expected].sort());
+    }
   });
 });
 
@@ -177,7 +200,7 @@ describe.each(loadFixtures('workspaces').map((f) => [f.label, f] as const))(
     });
 
     it('matches the expected graph', () => {
-      const expected = [...WORKSPACES_EDGES, WORKSPACES_PEER_EDGE];
+      const expected = recordsPeers(fixture) ? [...WORKSPACES_EDGES, WORKSPACES_PEER_EDGE] : WORKSPACES_EDGES;
       expect(edges).toEqual([...expected].sort());
     });
   },
