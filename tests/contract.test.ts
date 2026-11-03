@@ -1,29 +1,31 @@
-import fs from 'fs';
-import path from 'path';
 import {
   Ecosystem,
   ROOT_COMPONENT_ID,
   snapshotCreateRequestSchema,
   snapshotCreateResponseSchema,
 } from '@depradar/schema';
-import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
-
-const lockfile = fs.readFileSync(path.join(__dirname, 'mocks/lockfiles/package-lock.json'), 'utf8');
+import { loadFixtures } from './lockFile/fixtures';
 
 describe('ingest API contract', () => {
-  const graph = new PackageLockParser().parse(lockfile);
+  // Every lockfile parser's output is sent the same way; check each against the server schema.
+  it.each(loadFixtures().map((f) => [f.label, f] as const))(
+    'accepts the request body built from %s',
+    (_label, fixture) => {
+      const result = snapshotCreateRequestSchema.safeParse({
+        repository: 'example',
+        branch: 'main',
+        ecosystem: Ecosystem.NPM,
+        cliVersion: '0.0.0-test',
+        graph: fixture.parse(),
+      });
 
-  it('produces a request body the server schema accepts', () => {
-    const result = snapshotCreateRequestSchema.safeParse({
-      repository: 'example',
-      branch: 'main',
-      ecosystem: Ecosystem.NPM,
-      cliVersion: '0.0.0-test',
-      graph,
-    });
+      expect(result.success).toBe(true);
+    },
+  );
 
-    expect(result.success).toBe(true);
-  });
+  const graph = loadFixtures('basic')
+    .find((f) => f.label === 'basic/npm@10.9.4')!
+    .parse();
 
   it('uses name@version ids, which the server resolves relationships by', () => {
     for (const component of graph.components) {

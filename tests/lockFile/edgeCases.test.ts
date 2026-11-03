@@ -1,7 +1,9 @@
+import fs from 'fs';
+import path from 'path';
 import { RelationshipType } from '@depradar/schema';
 import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
 import { LogLevel, Print } from '@/utils/print';
-import { edgeStrings } from './fixtures';
+import { edgeStrings, FIXTURES_DIR } from './fixtures';
 
 /**
  * Cases the generated fixtures cannot easily reach (out-of-date or damaged lockfiles, unusual
@@ -88,6 +90,25 @@ describe('PackageLockParser', () => {
       '(root) -> fsevents@2.3.3 [optionalDependency]',
       '(root) -> react@19.1.0 [dependency]',
     ]);
+  });
+
+  it('infers the direct dependencies of a lockfileVersion 1 project without package.json', () => {
+    const lock = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, 'basic/npm@6.14.18/package-lock.json'), 'utf8'));
+    const graph = parser.parse(JSON.stringify(lock));
+    const rootEdges = edgeStrings(graph).filter((e) => e.startsWith('(root)'));
+
+    // finalhandler's ms@2.0.0 is nested, so the alias old-ms is the top-level ms@2.0.0 nothing requires
+    expect(rootEdges).toEqual(
+      expect.arrayContaining([
+        '(root) -> @types/ms@2.1.0 [devDependency]',
+        '(root) -> finalhandler@1.2.0 [dependency]',
+        '(root) -> fsevents@2.3.3 [optionalDependency]',
+        '(root) -> ms@2.0.0 [dependency]',
+      ]),
+    );
+    // debug and ms are also required by other packages, so they cannot be told apart from transitive ones
+    expect(rootEdges).not.toContain('(root) -> debug@4.4.1 [dependency]');
+    expect(warnings()).toHaveLength(1);
   });
 
   it('returns an empty graph for a lockfile without packages', () => {
