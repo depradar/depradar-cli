@@ -1,9 +1,9 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src'],
-  format: ['cjs', 'esm'], // Build for commonJS and ESmodules
-  dts: true, // Generate declaration file (.d.ts)
+  // The CLI is the only entry point: everything else is bundled into it.
+  entry: ['src/cli.ts'],
+  format: ['cjs'],
   splitting: false,
   sourcemap: true,
   clean: true,
@@ -15,5 +15,5 @@ export default defineConfig({
     };
   },
   // Bundle everything the CLI imports so users install nothing beyond the package itself.
-  noExternal: ['commander', 'yaml', 'zod', '@depradar/schema']
+  noExternal: ['commander', 'zod', '@depradar/schema']
 });

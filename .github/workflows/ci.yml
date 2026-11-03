@@ -21,17 +21,17 @@ jobs:
     name: Lint and typecheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      # Only what ships to users. Dev-only advisories don't block a PR.
-      - name: Audit runtime dependencies
-        run: npm audit --omit=dev --audit-level=high
+      # Everything the CLI ships is bundled from devDependencies, so audit all dependencies.
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
 
   test:
     name: Test (Node ${{ matrix.node-version }})
@@ -42,8 +42,8 @@ jobs:
         # Every Node LTS line the CLI supports (see engines in package.json).
         node-version: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -54,8 +54,8 @@ jobs:
     name: Build and package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
