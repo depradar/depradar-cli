@@ -4,7 +4,7 @@ import LockFile from '@/libs/lockFile';
 import { buildTreeFromGraph } from '@/utils/treeBuilder';
 
 export function treeCommand(): Command {
-  return new Command('tree').description('Outputs the dependency tree of the repository').action(async (options) => {
+  return new Command('tree').description('Outputs the dependency tree of the repository').action(async () => {
     try {
       Print.log('Parsing lock file...', LogLevel.verbose);
       const lockFile = new LockFile();
@@ -16,8 +16,8 @@ export function treeCommand(): Command {
       Print.log('Building dependency tree...', LogLevel.verbose);
       const tree = buildTreeFromGraph(lockFile.dependencyGraph!);
       Print.log(tree, LogLevel.info);
-    } catch (error: any) {
-      Print.log(`Tree command failed: ${error.message}`, LogLevel.error);
+    } catch (error) {
+      Print.log(`Tree command failed: ${error instanceof Error ? error.message : error}`, LogLevel.error);
     }
   });
 }

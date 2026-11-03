@@ -60,8 +60,8 @@ export function scanCommand(): Command {
         // Upload the results
         const apiHelper = new ApiHelper(options.apiKey);
         await apiHelper.uploadScanResults(result);
-      } catch (error: any) {
-        Print.log(`Scan failed: ${error.message}`, LogLevel.error);
+      } catch (error) {
+        Print.log(`Scan failed: ${error instanceof Error ? error.message : error}`, LogLevel.error);
       }
     });
 }
