@@ -1,6 +1,6 @@
 {
   "name": "depradar",
-  "version": "0.0.1-alpha.1",
+  "version": "0.1.0-alpha.0",
   "description": "Secure, simplified dependency management for developers",
   "homepage": "https://depradar.dev",
   "license": "AGPL-3.0",
