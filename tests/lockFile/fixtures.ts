@@ -45,7 +45,7 @@ export function loadFixtures(scenario?: string): Fixture[] {
         dir,
         lockFileType,
         content,
-        parse: () => parserByLockFileName[lockFileType]!.parse(content, { projectDir: dir }),
+        parse: () => parserByLockFileName[lockFileType].parse(content, { projectDir: dir }),
       });
     }
   }
