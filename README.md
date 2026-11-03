@@ -1,7 +1,7 @@
 <div align="center">
   <a href="https://depradar.dev">
     <picture>
-      <img alt="DepRadar logo" src="https://depradar.dev/assets/logo.svg" height="128">
+      <img alt="DepRadar logo" src="https://depradar.dev/assets/depradar-logo.svg" height="128">
     </picture>
   </a>
   <h1>DepRadar</h1>
