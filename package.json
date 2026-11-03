@@ -37,34 +37,41 @@
     "depradar": "dist/cli.js"
   },
   "scripts": {
-    "build": "tsup",
+    "build:schema": "npm run build -w @depradar/schema",
+    "build": "npm run build:schema && tsup",
     "watch": "tsup --watch",
+    "pretest": "npm run build:schema",
     "test": "jest",
-    "coverage": "jest --coverage"
+    "coverage": "npm run build:schema && jest --coverage"
   },
   "main": "dist/cli.js",
   "module": "dist/cli.mjs",
   "types": "dist/cli.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/cli.d.ts",
       "require": "./dist/cli.js",
-      "import": "./dist/cli.mjs",
-      "types": "./dist/cli.d.ts"
+      "import": "./dist/cli.mjs"
     }
   },
   "files": [
     "dist"
   ],
   "devDependencies": {
+    "@depradar/schema": "^0.1.0",
     "@types/jest": "^30.0.0",
     "jest": "^30.4.2",
     "ts-jest": "^29.4.11",
     "ts-node": "^10.9.2",
     "tsup": "^8.5.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
   },
   "dependencies": {
     "commander": "^14.0.3",
     "yaml": "^2.9.0"
-  }
+  },
+  "workspaces": [
+    "packages/*"
+  ]
 }

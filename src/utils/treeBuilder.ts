@@ -1,6 +1,4 @@
-import { DependencyEdge, DependencyGraph } from '@/libs/types';
-
-const rootComponentId = '';
+import { DependencyEdge, DependencyGraph, ROOT_COMPONENT_ID } from '@depradar/schema';
 
 export function buildTreeFromGraph(graph: DependencyGraph): string {
   const lines: string[] = ['root'];
@@ -16,8 +14,8 @@ export function buildTreeFromGraph(graph: DependencyGraph): string {
 
 function calculateMinDepths(edges: DependencyEdge[]): Map<string, number> {
   const depths = new Map<string, number>();
-  const queue: { componentId: string; depth: number }[] = [{ componentId: rootComponentId, depth: 0 }];
-  depths.set(rootComponentId, 0);
+  const queue: { componentId: string; depth: number }[] = [{ componentId: ROOT_COMPONENT_ID, depth: 0 }];
+  depths.set(ROOT_COMPONENT_ID, 0);
 
   while (queue.length > 0) {
     const { componentId, depth } = queue.shift()!;
@@ -43,7 +41,7 @@ function calculateMinDepths(edges: DependencyEdge[]): Map<string, number> {
 function buildTree(
   edges: DependencyEdge[],
   minDepth: Map<string, number>,
-  componentId: string = rootComponentId,
+  componentId: string = ROOT_COMPONENT_ID,
   prefix: string = '',
 ): string[] {
   const lines: string[] = [];

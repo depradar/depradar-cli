@@ -2,6 +2,7 @@ export enum Ecosystem {
   NPM = 'npm',
 }
 
+/** What a graph node is. Says nothing about how it is depended on — see {@link RelationshipType}. */
 export enum ComponentType {
   Package = 'package',
   Runtime = 'runtime',
@@ -9,6 +10,7 @@ export enum ComponentType {
   Engine = 'engine',
 }
 
+/** How a parent depends on a child. Dev/optional/peer classification lives here, not on the node. */
 export enum RelationshipType {
   Dependency = 'dependency',
   DevDependency = 'devDependency',
@@ -17,21 +19,3 @@ export enum RelationshipType {
   PeerDependency = 'peerDependency',
   Runtime = 'runtime',
 }
-
-export type DependencyGraph = {
-  components: DependencyNode[];
-  relationships: DependencyEdge[];
-};
-
-export type DependencyNode = {
-  id: string;
-  name: string;
-  version: string;
-  type: ComponentType;
-};
-
-export type DependencyEdge = {
-  from: string;
-  to: string;
-  type: RelationshipType;
-};

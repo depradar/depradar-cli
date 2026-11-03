@@ -4,7 +4,7 @@ import { LogLevel, Print } from '../../utils/print';
 import { LOCK_FILE_PRIORITY } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
-import { DependencyGraph } from '../types';
+import { DependencyGraph } from '@depradar/schema';
 
 export default class LockFile {
   public readonly dependencyGraph: DependencyGraph | undefined;
