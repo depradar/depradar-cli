@@ -9,8 +9,9 @@ import { LogLevel, Print } from '@/utils/print';
  * install something different; those differences are spelled out below.
  */
 
-/** npm 6 does not install a peer dependency the project does not list itself. */
-const autoInstallsPeers = (f: Fixture) => !(f.manager === 'npm' && f.major < 7);
+/** npm 6 and pnpm 7 do not install a peer dependency the project does not list itself. */
+const autoInstallsPeers = (f: Fixture) =>
+  !((f.manager === 'npm' && f.major < 7) || (f.manager === 'pnpm' && f.major < 8));
 
 const BASIC_EDGES = [
   '(root) -> @edakzin/mapi@1.1.3 [dependency]',
@@ -59,13 +60,13 @@ afterAll(() => Print.setLogLevel(LogLevel.info));
 const allFixtures = loadFixtures();
 
 describe('lockfile fixtures', () => {
-  it.each([['npm', ['6.14.18', '8.19.4', '10.9.4', '12.2.1']]])(
-    'cover every supported %s version',
-    (manager, versions) => {
-      const covered = allFixtures.filter((f) => f.scenario === 'basic' && f.manager === manager).map((f) => f.version);
-      expect(covered.sort()).toEqual([...versions].sort());
-    },
-  );
+  it.each([
+    ['npm', ['6.14.18', '8.19.4', '10.9.4', '12.2.1']],
+    ['pnpm', ['7.33.5', '8.15.9', '9.15.9', '10.34.9', '12.16.1']],
+  ])('cover every supported %s version', (manager, versions) => {
+    const covered = allFixtures.filter((f) => f.scenario === 'basic' && f.manager === manager).map((f) => f.version);
+    expect(covered.sort()).toEqual([...versions].sort());
+  });
 });
 
 describe.each(allFixtures.map((f) => [f.label, f] as const))('%s', (_label, fixture) => {
