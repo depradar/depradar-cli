@@ -81,6 +81,7 @@ describe('lockfile fixtures', () => {
     ['npm', ['6.14.18', '8.19.4', '10.9.4', '12.2.1']],
     ['pnpm', ['7.33.5', '8.15.9', '9.15.9', '10.34.9', '12.16.1']],
     ['yarn', ['1.22.22', '2.4.3', '3.8.7', '4.18.1']],
+    ['bun', ['1.1.45', '1.2.23', '1.3.14', '1.4.4']],
   ])('cover every supported %s version', (manager, versions) => {
     const covered = allFixtures.filter((f) => f.scenario === 'basic' && f.manager === manager).map((f) => f.version);
     expect(covered.sort()).toEqual([...versions].sort());
