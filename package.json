@@ -43,7 +43,8 @@
     "typecheck": "npm run build:schema && tsc --noEmit && tsc -p packages/schema",
     "pretest": "npm run build:schema",
     "test": "jest",
-    "coverage": "npm run build:schema && jest --coverage"
+    "coverage": "npm run build:schema && jest --coverage",
+    "fixtures:lockfiles": "node scripts/generate-lockfile-fixtures.mjs"
   },
   "main": "dist/cli.js",
   "exports": {
