@@ -1,4 +1,4 @@
-import { DependencyGraph, DependencyNode, DependencyEdge, ComponentType, RelationshipType } from '@/libs/types';
+import { DependencyGraph, DependencyNode, DependencyEdge, ComponentType, RelationshipType } from '@depradar/schema';
 import { LockFileParser } from '../types';
 import { LogLevel, Print } from '@/utils/print';
 

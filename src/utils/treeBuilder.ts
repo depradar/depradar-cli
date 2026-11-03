@@ -1,4 +1,4 @@
-import { DependencyEdge, DependencyGraph } from '@/libs/types';
+import { DependencyEdge, DependencyGraph } from '@depradar/schema';
 
 const rootComponentId = '';
 

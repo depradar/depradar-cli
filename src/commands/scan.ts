@@ -3,7 +3,7 @@ import { LogLevel, Print } from '@/utils/print';
 import LockFile from '@/libs/lockFile';
 import ApiHelper, { ScanBody } from '@/libs/apiClient';
 import GitHelper from '@/libs/gitHelper';
-import { Ecosystem } from '@/libs/types';
+import { Ecosystem } from '@depradar/schema';
 import { buildTreeFromGraph } from '@/utils/treeBuilder';
 
 export function scanCommand(): Command {
