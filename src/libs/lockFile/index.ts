@@ -39,7 +39,7 @@ export default class LockFile {
       throw new Error(`Lock file parser is not implemented for ${lockFileType}`);
     }
 
-    const parserOutput = parser.parse(lockFileContent);
+    const parserOutput = parser.parse(lockFileContent, { projectDir: process.cwd() });
     Print.log(
       `Parsed ${parserOutput.components.length} components and ${parserOutput.relationships.length} relationships from ${lockFileType}`,
       LogLevel.verbose,
