@@ -30,8 +30,7 @@
     "url": "https://github.com/depradar/depradar-cli/issues"
   },
   "engines": {
-    "node": "^16.14.0 || ^18.12.0 || >=20.0.0",
-    "npm": ">=7.0.0"
+    "node": ">=22.12.0"
   },
   "bin": {
     "depradar": "dist/cli.js"
@@ -60,18 +59,23 @@
   "devDependencies": {
     "@depradar/schema": "^0.1.0",
     "@types/jest": "^30.0.0",
-    "jest": "^30.4.2",
-    "ts-jest": "^29.4.11",
+    "@types/node": "^22.20.5",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
-    "tsup": "^8.5.1",
-    "typescript": "^5.9.3",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
     "zod": "^4.6.7"
   },
   "dependencies": {
-    "commander": "^14.0.3",
-    "yaml": "^2.9.0"
+    "commander": "^15.0.0",
+    "yaml": "^2.9.1"
   },
   "workspaces": [
     "packages/*"
-  ]
+  ],
+  "overrides": {
+    "glob": "^14.0.3",
+    "minimatch": "^11.0.4"
+  }
 }
