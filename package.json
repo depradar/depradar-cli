@@ -39,6 +39,8 @@
     "build:schema": "npm run build -w @depradar/schema",
     "build": "npm run build:schema && tsup",
     "watch": "tsup --watch",
+    "lint": "eslint .",
+    "typecheck": "npm run build:schema && tsc --noEmit && tsc -p packages/schema",
     "pretest": "npm run build:schema",
     "test": "jest",
     "coverage": "npm run build:schema && jest --coverage"
@@ -58,13 +60,17 @@
   ],
   "devDependencies": {
     "@depradar/schema": "^0.1.0",
+    "@eslint/js": "^10.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.5",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.1",
     "zod": "^4.6.7"
   },
   "dependencies": {
