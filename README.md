@@ -8,7 +8,7 @@
 
 <img alt="Static Badge" src="https://img.shields.io/badge/STATUS-IN DEVELOPMENT-red?style=for-the-badge&labelColor=%23000000">
 <a href="https://github.com/depradar/depradar-cli/blob/main/LICENSE">
-<img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-AGPL%203.0-green?style=for-the-badge&labelColor=%23000000"></a>
+<img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-Apache%202.0-green?style=for-the-badge&labelColor=%23000000"></a>
 
 </div>
 
@@ -98,11 +98,17 @@ After scanning, visit [depradar.dev/dashboard](https://depradar.dev/dashboard) t
 
 ## License
 
-This project is licensed under the GNU Affero General Public License v3.0 - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the [Apache License 2.0](LICENSE). The `@depradar/schema` package in
+[`packages/schema`](packages/schema) is licensed under the [MIT License](packages/schema/LICENSE).
+
+## Trademarks
+
+DepRadar and the DepRadar logo are trademarks of DDOYD Ltd. The licenses above do not grant permission to use them,
+except as needed to describe where the software comes from.
 
 ---
 
 <div align="center">
-  <p>© 2025 DepRadar. All rights reserved.</p>
+  <p>© 2025–2026 DDOYD Ltd</p>
   <p>Made with ❤️ for the open source community</p>
 </div>
