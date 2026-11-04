@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { parse as parseYaml } from 'yaml';
 import { DependencyGraph, RelationshipType } from '@depradar/schema';
@@ -27,9 +28,27 @@ type YarnPackage = {
 type Lockfile = {
   /** Every descriptor (`name@range`) in the lockfile and the package it resolves to. */
   descriptors: Map<string, YarnPackage>;
+  /**
+   * Berry only: descriptors that yarn bound to the workspace that declared them, keyed without the
+   * binding. Yarn appends `::locator=<workspace>` to a `patch:` (or other path-relative) descriptor
+   * in the lockfile key, but not where the descriptor is used as a dependency.
+   */
+  boundDescriptors: Map<string, { locator: string; pkg: YarnPackage }[]>;
   packages: YarnPackage[];
   berry: boolean;
 };
+
+/** A berry `resolutions` entry of the root package.json: `[parent[@reference]/]name[@range]`. */
+type Resolution = {
+  from?: { name: string; reference?: string };
+  name: string;
+  range?: string;
+  /** The range every matching dependency is resolved with instead. */
+  replacement: string;
+};
+
+/** Berry catalogs from .yarnrc.yml: '' is the default `catalog`, others are from `catalogs`. */
+type Catalogs = Map<string, Record<string, string>>;
 
 type ParsedEntry = Record<string, unknown> & {
   version?: string;
@@ -69,6 +88,11 @@ class YarnTraversal {
   private readonly visited = new Set<string>();
   private readonly queue: QueueItem[] = [];
   private workspaceNames = new Set<string>();
+  private resolutions: Resolution[] = [];
+  private catalogs: Catalogs | undefined;
+  /** Berry only: the root workspace, which yarn binds the descriptors from `resolutions` to. */
+  private rootWorkspace: YarnPackage | undefined;
+  private packagesByName: Map<string, YarnPackage[]> | undefined;
 
   constructor(
     private readonly lockfile: Lockfile,
@@ -76,10 +100,10 @@ class YarnTraversal {
   ) {}
 
   run(): DependencyGraph {
-    for (const dependencies of this.importerDependencies()) {
+    for (const { workspace, dependencies } of this.importerDependencies()) {
       const scope = new Map<string, YarnPackage>();
       for (const dependency of dependencies) {
-        const pkg = this.resolve(ROOT_COMPONENT_ID, dependency);
+        const pkg = this.resolve(ROOT_COMPONENT_ID, dependency, workspace);
         if (pkg) {
           scope.set(dependency.name, pkg);
           this.addEdge(ROOT_COMPONENT_ID, pkg, dependency.type);
@@ -93,7 +117,7 @@ class YarnTraversal {
       const childScope = new Map<string, YarnPackage>();
 
       for (const dependency of pkg.dependencies) {
-        const child = this.resolve(id, dependency);
+        const child = this.resolve(id, dependency, pkg);
         if (!child) continue;
         childScope.set(dependency.name, child);
         this.addEdge(id, child, dependency.type);
@@ -115,16 +139,20 @@ class YarnTraversal {
   }
 
   /** The direct dependencies of the root and each workspace, classified. */
-  private importerDependencies(): DeclaredDependency[][] {
+  private importerDependencies(): { workspace?: YarnPackage; dependencies: DeclaredDependency[] }[] {
     const rootManifest = this.projectDir ? readManifest(this.projectDir) : undefined;
 
     if (this.lockfile.berry) {
       const workspaces = this.lockfile.packages.filter((pkg) => pkg.workspace !== undefined);
       this.workspaceNames = new Set(workspaces.map((ws) => ws.name));
+      this.rootWorkspace = workspaces.find((ws) => ws.workspace === '.');
+      this.resolutions = parseResolutions(rootManifest?.resolutions);
+      this.catalogs = this.projectDir ? readCatalogs(this.projectDir) : undefined;
       return workspaces.map((ws) => {
         const manifest =
           this.projectDir && rootManifest ? readManifest(path.join(this.projectDir, ws.workspace!)) : undefined;
-        return manifest ? classifyFromManifest(ws.dependencies, manifest) : ws.dependencies;
+        const dependencies = manifest ? classifyFromManifest(ws.dependencies, manifest) : ws.dependencies;
+        return { workspace: ws, dependencies };
       });
     }
 
@@ -132,13 +160,15 @@ class YarnTraversal {
       this.builder.warn(
         `${LOCK_FILE_NAME} (yarn v1) does not list the project's direct dependencies and no package.json was found; treating packages nothing else depends on as direct dependencies`,
       );
-      return [this.inferRootDependencies()];
+      return [{ dependencies: this.inferRootDependencies() }];
     }
 
     const workspaces = readWorkspaces(this.projectDir, rootManifest);
     this.workspaceNames = new Set(workspaces.map((ws) => ws.manifest.name).filter((name) => name !== undefined));
     // yarn v1 does not install the project's own peer dependencies
-    return workspaces.map((ws) => declaredDependencies(ws.manifest, { includeDev: true, includePeers: false }));
+    return workspaces.map((ws) => ({
+      dependencies: declaredDependencies(ws.manifest, { includeDev: true, includePeers: false }),
+    }));
   }
 
   private inferRootDependencies(): DeclaredDependency[] {
@@ -176,8 +206,8 @@ class YarnTraversal {
     this.builder.addRelationship(fromId, this.builder.addComponent(pkg.name, pkg.version), type);
   }
 
-  private resolve(fromId: string, dependency: DeclaredDependency): YarnPackage | undefined {
-    const pkg = this.lookup(dependency.name, dependency.range);
+  private resolve(fromId: string, dependency: DeclaredDependency, parent?: YarnPackage): YarnPackage | undefined {
+    const pkg = this.lookup(dependency.name, dependency.range, parent);
     if (pkg) return pkg;
 
     // yarn v1 does not lock workspace packages
@@ -188,6 +218,15 @@ class YarnTraversal {
         `${dependency.name}@${dependency.range} (optional, of ${from}) is not locked, skipping`,
         LogLevel.verbose,
       );
+    } else if (
+      dependency.range.startsWith('catalog:') &&
+      this.fromCatalog(dependency.name, dependency.range) === undefined &&
+      lockedVersions(this.lockedPackages(dependency.name)).size > 1
+    ) {
+      this.builder.warn(
+        `${dependency.name}@${dependency.range} is required by ${from} but cannot be resolved: no catalog in ` +
+          `.yarnrc.yml gives its range, and ${LOCK_FILE_NAME} locks more than one version of it`,
+      );
     } else {
       this.builder.warn(
         `${dependency.name}@${dependency.range} is required by ${from} but missing from ${LOCK_FILE_NAME}; the lockfile may be out of date`,
@@ -196,20 +235,171 @@ class YarnTraversal {
     return undefined;
   }
 
-  private lookup(name: string, range: string): YarnPackage | undefined {
-    const { descriptors } = this.lockfile;
-    const candidates = [`${name}@${range}`];
-    if (this.lockfile.berry) {
-      // Berry normalizes registry ranges to `npm:<range>`, but not always in the same places
-      if (!range.includes(':')) candidates.push(`${name}@npm:${range}`);
-      if (range.startsWith('npm:')) candidates.push(`${name}@${range.slice('npm:'.length)}`);
+  /**
+   * Finds the package a dependency of `parent` (a package or, for direct dependencies, a workspace)
+   * resolves to.
+   */
+  private lookup(name: string, range: string, parent?: YarnPackage): YarnPackage | undefined {
+    if (!this.lockfile.berry) return this.lockfile.descriptors.get(`${name}@${range}`);
+
+    // Berry rewrites a dependency matched by `resolutions` before locking it, so the lockfile only
+    // has the replacement. The packages keep the range they declared.
+    const replacement = this.resolutionFor(name, range, parent);
+    if (replacement !== undefined) {
+      const pkg = this.find(name, this.fromCatalog(name, replacement) ?? replacement, this.rootWorkspace);
+      if (pkg) return pkg;
     }
+
+    if (range.startsWith('catalog:')) {
+      const catalogRange = this.fromCatalog(name, range);
+      if (catalogRange !== undefined) return this.find(name, catalogRange, parent);
+      return this.onlyLockedVersion(name);
+    }
+    return this.find(name, range, parent);
+  }
+
+  private find(name: string, range: string, locator?: YarnPackage): YarnPackage | undefined {
+    const { descriptors, boundDescriptors } = this.lockfile;
+    const candidates = [`${name}@${range}`];
+    // Berry normalizes registry ranges to `npm:<range>`, but not always in the same places
+    if (!range.includes(':')) candidates.push(`${name}@npm:${range}`);
+    if (range.startsWith('npm:')) candidates.push(`${name}@${range.slice('npm:'.length)}`);
+
     for (const candidate of candidates) {
       const pkg = descriptors.get(candidate);
       if (pkg) return pkg;
     }
+    for (const candidate of candidates) {
+      const bound = boundDescriptors.get(candidate);
+      if (!bound) continue;
+      const wanted = locator && encodeURIComponent(locator.key);
+      return (bound.find((entry) => entry.locator === wanted) ?? bound[0]).pkg;
+    }
     return undefined;
   }
+
+  /** The replacement range from the first `resolutions` entry that matches, as berry applies them. */
+  private resolutionFor(name: string, range: string, parent?: YarnPackage): string | undefined {
+    for (const resolution of this.resolutions) {
+      if (resolution.name !== name) continue;
+      const { range: wantedRange } = resolution;
+      if (wantedRange !== undefined && withoutNpmProtocol(wantedRange) !== withoutNpmProtocol(range)) continue;
+      if (resolution.from) {
+        if (!parent || parent.name !== resolution.from.name) continue;
+        const reference = resolution.from.reference;
+        if (reference !== undefined && !referencesPackage(reference, parent)) continue;
+      }
+      return resolution.replacement;
+    }
+    return undefined;
+  }
+
+  /** The range a `catalog:` or `catalog:<name>` specifier stands for, when .yarnrc.yml was read. */
+  private fromCatalog(name: string, range: string): string | undefined {
+    if (!range.startsWith('catalog:')) return undefined;
+    return this.catalogs?.get(range.slice('catalog:'.length))?.[name];
+  }
+
+  /**
+   * Without .yarnrc.yml a `catalog:` dependency cannot be resolved by its range, but a catalog has
+   * one range per package: when only one version of the package is locked, it is that one. A
+   * patched package is locked twice at the same version, with and without the patch.
+   */
+  private onlyLockedVersion(name: string): YarnPackage | undefined {
+    const locked = this.lockedPackages(name);
+    if (lockedVersions(locked).size !== 1) return undefined;
+    // Prefer the patched entry, which is what yarn installs when a patch exists
+    return locked.find((pkg) => pkg.key.includes('@patch:')) ?? locked[0];
+  }
+
+  /** Every locked entry of a package, workspaces excluded. */
+  private lockedPackages(name: string): YarnPackage[] {
+    if (!this.packagesByName) {
+      this.packagesByName = new Map();
+      for (const pkg of this.lockfile.packages) {
+        if (pkg.workspace !== undefined) continue;
+        const list = this.packagesByName.get(pkg.name) ?? [];
+        list.push(pkg);
+        this.packagesByName.set(pkg.name, list);
+      }
+    }
+    return this.packagesByName.get(name) ?? [];
+  }
+}
+
+function lockedVersions(packages: YarnPackage[]): Set<string> {
+  return new Set(packages.map((pkg) => pkg.version));
+}
+
+function withoutNpmProtocol(range: string): string {
+  return range.startsWith('npm:') ? range.slice('npm:'.length) : range;
+}
+
+/** Whether the reference in `parent@reference/name` names this package (berry compares it to its locator). */
+function referencesPackage(reference: string, pkg: YarnPackage): boolean {
+  const normalized = withoutNpmProtocol(reference);
+  return normalized === withoutNpmProtocol(splitNameAndSpecifier(pkg.key).specifier) || normalized === pkg.version;
+}
+
+const PACKAGE_NAME = String.raw`(?:@[^/@]+/[^/@]+|[^/@]+)`;
+const RESOLUTION_PATTERN = new RegExp(
+  String.raw`^(?:(${PACKAGE_NAME})(?:@([^/]+))?/)?(${PACKAGE_NAME})(?:@(.+))?$`,
+);
+
+/** Parses the root manifest's `resolutions`, in order: the first entry that matches applies. */
+export function parseResolutions(resolutions: Record<string, string> | undefined): Resolution[] {
+  const result: Resolution[] = [];
+  for (const [pattern, replacement] of Object.entries(resolutions ?? {})) {
+    if (typeof replacement !== 'string') continue;
+    // yarn v1 globs (`**/name`, `parent/**/name`) are not supported by berry; read them as best we can
+    const match = RESOLUTION_PATTERN.exec(pattern.replace(/^(?:\*\*\/)+/, '').replace(/\/\*\*\//g, '/'));
+    if (!match) {
+      Print.log(`Ignoring the resolution ${pattern}, which depradar cannot read`, LogLevel.verbose);
+      continue;
+    }
+    const [, fromName, fromReference, name, range] = match;
+    result.push({
+      from: fromName ? { name: fromName, reference: fromReference } : undefined,
+      name,
+      range,
+      replacement,
+    });
+  }
+  return result;
+}
+
+/** Reads the catalogs from `<projectDir>/.yarnrc.yml`, or returns undefined when there are none. */
+function readCatalogs(projectDir: string): Catalogs | undefined {
+  const file = path.join(projectDir, '.yarnrc.yml');
+  if (!fs.existsSync(file)) return undefined;
+  let config: { catalog?: unknown; catalogs?: unknown } | undefined;
+  try {
+    config = parseYaml(fs.readFileSync(file, 'utf8'), { schema: 'failsafe' }) as typeof config;
+  } catch (error) {
+    Print.log(
+      `Could not read the catalogs in ${file}: ${error instanceof Error ? error.message : error}`,
+      LogLevel.verbose,
+    );
+    return undefined;
+  }
+  const catalogs: Catalogs = new Map();
+  const addCatalog = (name: string, catalog: unknown) => {
+    if (!isPlainObject(catalog)) return;
+    // Anything but a range (a list, a nested map) is not a valid catalog entry
+    const ranges = Object.entries(catalog).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+    if (ranges.length > 0) catalogs.set(name, Object.fromEntries(ranges));
+  };
+  if (isPlainObject(config)) {
+    addCatalog('', config.catalog);
+    if (isPlainObject(config.catalogs)) {
+      for (const [name, catalog] of Object.entries(config.catalogs)) addCatalog(name, catalog);
+    }
+  }
+  return catalogs.size > 0 ? catalogs : undefined;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
@@ -247,7 +437,7 @@ function readBerryLockfile(content: string): Lockfile {
     );
   }
 
-  const lockfile: Lockfile = { descriptors: new Map(), packages: [], berry: true };
+  const lockfile: Lockfile = { descriptors: new Map(), boundDescriptors: new Map(), packages: [], berry: true };
   for (const [key, entry] of Object.entries(parsed)) {
     if (key === '__metadata' || !entry || typeof entry !== 'object') continue;
 
@@ -275,13 +465,21 @@ function readBerryLockfile(content: string): Lockfile {
       workspace: specifier.startsWith('workspace:') ? specifier.slice('workspace:'.length) : undefined,
     };
     lockfile.packages.push(pkg);
-    for (const descriptor of key.split(/,\s*/)) lockfile.descriptors.set(descriptor, pkg);
+    for (const descriptor of key.split(/,\s*/)) {
+      lockfile.descriptors.set(descriptor, pkg);
+      const locator = /::(?:.*&)?locator=([^&]*)/.exec(descriptor)?.[1];
+      if (locator === undefined) continue;
+      const unbound = descriptor.slice(0, descriptor.indexOf('::'));
+      const bound = lockfile.boundDescriptors.get(unbound) ?? [];
+      bound.push({ locator, pkg });
+      lockfile.boundDescriptors.set(unbound, bound);
+    }
   }
   return lockfile;
 }
 
 function readClassicLockfile(content: string): Lockfile {
-  const lockfile: Lockfile = { descriptors: new Map(), packages: [], berry: false };
+  const lockfile: Lockfile = { descriptors: new Map(), boundDescriptors: new Map(), packages: [], berry: false };
 
   for (const [key, entry] of Object.entries(parseClassicSyntax(content))) {
     const descriptors = key.split(/,\s*/).map(unquote);
