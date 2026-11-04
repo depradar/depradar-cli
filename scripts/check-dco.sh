@@ -3,6 +3,11 @@
 # Usage: scripts/check-dco.sh <base-sha> <head-sha>
 set -euo pipefail
 
+if [ "$#" -ne 2 ]; then
+  echo "Usage: $0 <base-sha> <head-sha>" >&2
+  exit 2
+fi
+
 base="$1"
 head="$2"
 failed=0

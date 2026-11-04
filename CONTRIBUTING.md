@@ -17,7 +17,9 @@ it.
 
 ## Development setup
 
-You need Node.js 22.18 or later to build (the CLI itself runs on 22.12+).
+To work on the CLI you need **Node.js 22.18 or later**, because the build tools (tsup and ESLint) require it. This
+is separate from the CLI's own requirement: the published CLI runs on Node.js 22.12 or later, as stated in the
+README and in `engines` in `package.json`.
 
 ```bash
 git clone https://github.com/depradar/depradar-cli.git
