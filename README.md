@@ -18,7 +18,7 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ## Features
 
-- 📊 **Dependency Scanning**: Automatically scans your project's dependencies from package.json
+- 📊 **Dependency Scanning**: Reads your full dependency tree from your lockfile: npm (`package-lock.json`, `npm-shrinkwrap.json`), pnpm (`pnpm-lock.yaml`), Yarn classic and Yarn 2+ (`yarn.lock`), and Bun (`bun.lock`), including workspaces
 - 🔄 **Repository Integration**: Tracks dependencies across different repositories and branches
 - 🔒 **Security Monitoring**: View potential security issues in your dashboard
 - 📈 **Team Visibility**: Share dependency insights with your entire team

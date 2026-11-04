@@ -1,0 +1,70 @@
+import {
+  ComponentType,
+  DependencyEdge,
+  DependencyGraph,
+  DependencyNode,
+  RelationshipType,
+  ROOT_COMPONENT_ID,
+} from '@depradar/schema';
+import { LogLevel, Print } from '@/utils/print';
+
+export { ROOT_COMPONENT_ID };
+
+/**
+ * When a parent reaches the same child for several reasons (a package listed in both `dependencies`
+ * and `devDependencies`, or two workspaces depending on it differently) one edge is kept: the
+ * strongest reason the child is installed. Lower wins.
+ */
+const RELATIONSHIP_PRECEDENCE: Record<RelationshipType, number> = {
+  [RelationshipType.BundledDependency]: 0,
+  [RelationshipType.Dependency]: 1,
+  [RelationshipType.Runtime]: 2,
+  [RelationshipType.OptionalDependency]: 3,
+  [RelationshipType.PeerDependency]: 4,
+  [RelationshipType.DevDependency]: 5,
+};
+
+export function componentId(name: string, version: string): string {
+  return `${name}@${version}`;
+}
+
+/** Collects the components and relationships the parsers find, deduplicated and in a stable order. */
+export class GraphBuilder {
+  private readonly components = new Map<string, DependencyNode>();
+  private readonly relationships = new Map<string, DependencyEdge>();
+  private readonly warnings = new Set<string>();
+
+  /** Adds a package (once) and returns its id. */
+  addComponent(name: string, version: string): string {
+    const id = componentId(name, version);
+    if (!this.components.has(id)) {
+      this.components.set(id, { id, name, version, type: ComponentType.Package });
+    }
+    return id;
+  }
+
+  addRelationship(from: string, to: string, type: RelationshipType): void {
+    if (from === to) return;
+
+    const key = `${from}\0${to}`;
+    const existing = this.relationships.get(key);
+    if (!existing || RELATIONSHIP_PRECEDENCE[type] < RELATIONSHIP_PRECEDENCE[existing.type]) {
+      this.relationships.set(key, { from, to, type });
+    }
+  }
+
+  /** Logs a warning once, however many packages trigger it. */
+  warn(message: string): void {
+    if (this.warnings.has(message)) return;
+    this.warnings.add(message);
+    Print.log(message, LogLevel.warn);
+  }
+
+  build(): DependencyGraph {
+    const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    return {
+      components: [...this.components.values()].sort((a, b) => byId(a.id, b.id)),
+      relationships: [...this.relationships.values()].sort((a, b) => byId(a.from, b.from) || byId(a.to, b.to)),
+    };
+  }
+}

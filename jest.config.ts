@@ -6,6 +6,8 @@ const config: Config = {
   verbose: true,
   collectCoverageFrom: ['src/**/*.ts'],
   testPathIgnorePatterns: ['<rootDir>/dist/'],
+  // Fixture projects contain package.json files that must not be treated as modules.
+  modulePathIgnorePatterns: ['<rootDir>/tests/fixtures/'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },

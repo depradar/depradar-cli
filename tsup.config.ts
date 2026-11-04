@@ -11,9 +11,9 @@ export default defineConfig({
   esbuildOptions(options) {
     options.supported = {
       'dynamic-import': false,
-      'import-meta': false
+      'import-meta': false,
     };
   },
   // Bundle everything the CLI imports so users install nothing beyond the package itself.
-  noExternal: ['commander', 'zod', '@depradar/schema']
+  noExternal: ['commander', 'zod', 'yaml', '@depradar/schema'],
 });

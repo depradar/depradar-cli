@@ -1,0 +1,10 @@
+{
+  "name": "@fixture/utils",
+  "version": "1.0.0",
+  "dependencies": {
+    "ms": "2.0.0"
+  },
+  "devDependencies": {
+    "debug": "4.4.1"
+  }
+}
