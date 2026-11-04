@@ -96,6 +96,10 @@ After scanning, visit [depradar.dev/dashboard](https://depradar.dev/dashboard) t
 - Issues: [GitHub Issues](https://github.com/depradar/depradar-cli/issues)
 - Email: [info@depradar.dev](mailto:info@depradar.dev)
 
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up the project and open a pull request. Every commit needs a [DCO](CONTRIBUTING.md#developer-certificate-of-origin) sign-off (`git commit -s`).
+
 ## License
 
 This project is licensed under the [Apache License 2.0](LICENSE). The `@depradar/schema` package in
