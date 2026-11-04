@@ -218,6 +218,15 @@ class YarnTraversal {
         `${dependency.name}@${dependency.range} (optional, of ${from}) is not locked, skipping`,
         LogLevel.verbose,
       );
+    } else if (
+      dependency.range.startsWith('catalog:') &&
+      this.fromCatalog(dependency.name, dependency.range) === undefined &&
+      lockedVersions(this.lockedPackages(dependency.name)).size > 1
+    ) {
+      this.builder.warn(
+        `${dependency.name}@${dependency.range} is required by ${from} but cannot be resolved: no catalog in ` +
+          `.yarnrc.yml gives its range, and ${LOCK_FILE_NAME} locks more than one version of it`,
+      );
     } else {
       this.builder.warn(
         `${dependency.name}@${dependency.range} is required by ${from} but missing from ${LOCK_FILE_NAME}; the lockfile may be out of date`,
@@ -293,9 +302,18 @@ class YarnTraversal {
 
   /**
    * Without .yarnrc.yml a `catalog:` dependency cannot be resolved by its range, but a catalog has
-   * one range per package: when only one version of the package is locked, it is that one.
+   * one range per package: when only one version of the package is locked, it is that one. A
+   * patched package is locked twice at the same version, with and without the patch.
    */
   private onlyLockedVersion(name: string): YarnPackage | undefined {
+    const locked = this.lockedPackages(name);
+    if (lockedVersions(locked).size !== 1) return undefined;
+    // Prefer the patched entry, which is what yarn installs when a patch exists
+    return locked.find((pkg) => pkg.key.includes('@patch:')) ?? locked[0];
+  }
+
+  /** Every locked entry of a package, workspaces excluded. */
+  private lockedPackages(name: string): YarnPackage[] {
     if (!this.packagesByName) {
       this.packagesByName = new Map();
       for (const pkg of this.lockfile.packages) {
@@ -305,9 +323,12 @@ class YarnTraversal {
         this.packagesByName.set(pkg.name, list);
       }
     }
-    const locked = this.packagesByName.get(name);
-    return locked?.length === 1 ? locked[0] : undefined;
+    return this.packagesByName.get(name) ?? [];
   }
+}
+
+function lockedVersions(packages: YarnPackage[]): Set<string> {
+  return new Set(packages.map((pkg) => pkg.version));
 }
 
 function withoutNpmProtocol(range: string): string {
@@ -361,13 +382,24 @@ function readCatalogs(projectDir: string): Catalogs | undefined {
     );
     return undefined;
   }
-  const isMap = (value: unknown): value is Record<string, string> => !!value && typeof value === 'object';
   const catalogs: Catalogs = new Map();
-  if (isMap(config?.catalog)) catalogs.set('', config.catalog);
-  if (isMap(config?.catalogs)) {
-    for (const [name, catalog] of Object.entries(config.catalogs)) if (isMap(catalog)) catalogs.set(name, catalog);
+  const addCatalog = (name: string, catalog: unknown) => {
+    if (!isPlainObject(catalog)) return;
+    // Anything but a range (a list, a nested map) is not a valid catalog entry
+    const ranges = Object.entries(catalog).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+    if (ranges.length > 0) catalogs.set(name, Object.fromEntries(ranges));
+  };
+  if (isPlainObject(config)) {
+    addCatalog('', config.catalog);
+    if (isPlainObject(config.catalogs)) {
+      for (const [name, catalog] of Object.entries(config.catalogs)) addCatalog(name, catalog);
+    }
   }
   return catalogs.size > 0 ? catalogs : undefined;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**

@@ -482,7 +482,44 @@ describe('YarnLockParser', () => {
     it('falls back to the only locked version without .yarnrc.yml, and warns when there are several', () => {
       expect(edgeStrings(parser.parse(lockfile))).toEqual(['(root) -> vitest@4.1.5 [dependency]']);
       expect(warnings()).toEqual([
-        'react@catalog:react18 is required by the project but missing from yarn.lock; the lockfile may be out of date',
+        'react@catalog:react18 is required by the project but cannot be resolved: no catalog in .yarnrc.yml ' +
+          'gives its range, and yarn.lock locks more than one version of it',
+      ]);
+    });
+
+    it('falls back to a patched package, which is locked with and without the patch', () => {
+      const graph = parser.parse(
+        berryLock({
+          'project@workspace:.': workspaceEntry('project', '.', { typeorm: 'catalog:' }),
+          'typeorm@npm:0.3.31': registryEntry('typeorm', '0.3.31'),
+          'typeorm@patch:typeorm@npm%3A0.3.31#~/.yarn/patches/typeorm.patch': [
+            'version: 0.3.31',
+            'resolution: "typeorm@patch:typeorm@npm%3A0.3.31#~/.yarn/patches/typeorm.patch::version=0.3.31&hash=1"',
+          ],
+        }),
+      );
+      expect(edgeStrings(graph)).toEqual(['(root) -> typeorm@0.3.31 [dependency]']);
+      expect(warnings()).toEqual([]);
+    });
+
+    it('ignores catalog entries in .yarnrc.yml that are not ranges', () => {
+      const dir = tempProject({
+        'package.json': { name: 'project', dependencies: { vitest: 'catalog:', react: 'catalog:react18' } },
+        '.yarnrc.yml': [
+          'catalog:',
+          '  vitest:',
+          '    - ^4.0.18',
+          'catalogs:',
+          '  react18:',
+          '    react:',
+          '      range: ^18.3.0',
+          '  broken: [a, b]',
+        ].join('\n'),
+      });
+      expect(edgeStrings(parser.parse(lockfile, { projectDir: dir }))).toEqual(['(root) -> vitest@4.1.5 [dependency]']);
+      expect(warnings()).toEqual([
+        'react@catalog:react18 is required by the project but cannot be resolved: no catalog in .yarnrc.yml ' +
+          'gives its range, and yarn.lock locks more than one version of it',
       ]);
     });
   });
