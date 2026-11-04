@@ -47,7 +47,7 @@ versions keep running in CI pipelines indefinitely: add optional fields, never r
 4. Sign off every commit (see below).
 5. Open a pull request against `main` describing what changed and why.
 
-CI runs lint, typecheck, the tests on every supported Node version, a build, and the DCO check. A pull request can be
+CI runs lint, typecheck, the tests on every supported Node version and a build, and the [DCO app](https://github.com/apps/dco) checks every commit is signed off. A pull request can be
 merged once these pass and a maintainer has approved it.
 
 ## Developer Certificate of Origin
@@ -107,7 +107,7 @@ email must match the commit's author email.
 
 ### Fixing a missing sign-off
 
-If the DCO check fails, add the sign-off to the commits in your pull request and force-push:
+If the DCO check fails, its details page lists the commits without a sign-off. Add the sign-off to the commits in your pull request and force-push:
 
 ```bash
 git commit --amend --no-edit -s           # just the last commit
