@@ -17,6 +17,8 @@ export type PackageManifest = DependencyFields & {
   name?: string;
   version?: string;
   workspaces?: string[] | { packages?: string[] };
+  /** yarn: ranges to resolve dependencies with instead of the ones declared. */
+  resolutions?: Record<string, string>;
 };
 
 export type DeclaredDependency = {

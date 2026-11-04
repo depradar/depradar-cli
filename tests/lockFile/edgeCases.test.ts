@@ -4,7 +4,7 @@ import path from 'path';
 import { RelationshipType } from '@depradar/schema';
 import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
 import PnpmLockParser from '@/libs/lockFile/parsers/pnpmLockParser';
-import YarnLockParser, { parseClassicSyntax } from '@/libs/lockFile/parsers/yarnLockParser';
+import YarnLockParser, { parseClassicSyntax, parseResolutions } from '@/libs/lockFile/parsers/yarnLockParser';
 import BunLockParser, { parseJsonWithTrailingCommas } from '@/libs/lockFile/parsers/bunLockParser';
 import { LogLevel, Print } from '@/utils/print';
 import { edgeStrings, FIXTURES_DIR } from './fixtures';
@@ -311,6 +311,208 @@ describe('YarnLockParser', () => {
 
   it('rejects malformed lockfiles', () => {
     expect(() => parser.parse('# yarn lockfile v1\n\na@1:\n  version\n')).toThrow(/unexpected line 4/);
+  });
+
+  // Berry lockfiles of large monorepos, trimmed to the entries that show each case.
+
+  const berryLock = (entries: Record<string, string[]>) =>
+    [
+      '__metadata:',
+      '  version: 8',
+      '',
+      ...Object.entries(entries).flatMap(([key, lines]) => [`"${key}":`, ...lines.map((line) => `  ${line}`), '']),
+    ].join('\n');
+  const dependencyLines = (dependencies: Record<string, string>) =>
+    Object.keys(dependencies).length === 0
+      ? []
+      : ['dependencies:', ...Object.entries(dependencies).map(([dep, range]) => `  "${dep}": "${range}"`)];
+  const registryEntry = (name: string, version: string, dependencies: Record<string, string> = {}) => [
+    `version: ${version}`,
+    `resolution: "${name}@npm:${version}"`,
+    ...dependencyLines(dependencies),
+  ];
+  const workspaceEntry = (name: string, folder: string, dependencies: Record<string, string>) => [
+    'version: 0.0.0-use.local',
+    `resolution: "${name}@workspace:${folder}"`,
+    ...dependencyLines(dependencies),
+  ];
+
+  // jestjs/jest, appsmith, cal.com, Rocket.Chat, strapi, joplin, outline, backstage, twenty
+  it('applies the root package.json resolutions, which berry locks instead of the declared ranges', () => {
+    const dir = tempProject({
+      'package.json': {
+        name: 'project',
+        dependencies: { 'graceful-fs-types': '^1.0.0', 'ansi-escapes': '^4.0.0', 'other-escapes': '^1.0.0' },
+        resolutions: {
+          // every @types/node, whatever range asks for it
+          '@types/node': '18.x',
+          // type-fest only as a dependency of ansi-escapes
+          'ansi-escapes/type-fest': '^2.0.0',
+          // only minimatch@^3.0.4 (written without npm:), not other minimatch ranges
+          'minimatch@^3.0.4': '^5.1.8',
+          // postcss only as a dependency of css-loader 6.11.0
+          'css-loader@npm:6.11.0/postcss': '8.5.26',
+          // an npm alias replacing a git dependency
+          GendocuPublicApis: 'npm:gendocu-public-apis@^1.0.0',
+        },
+      },
+    });
+    const graph = parser.parse(
+      berryLock({
+        'project@workspace:.': workspaceEntry('project', '.', {
+          'graceful-fs-types': 'npm:^1.0.0',
+          'ansi-escapes': 'npm:^4.0.0',
+          'other-escapes': 'npm:^1.0.0',
+        }),
+        'graceful-fs-types@npm:^1.0.0': registryEntry('graceful-fs-types', '1.0.0', {
+          '@types/node': 'npm:*',
+          minimatch: 'npm:^3.0.4',
+          'css-loader': 'npm:6.11.0',
+          'grpc-docs': 'npm:1.1.4',
+        }),
+        '@types/node@npm:18.x': registryEntry('@types/node', '18.19.130'),
+        'ansi-escapes@npm:^4.0.0': registryEntry('ansi-escapes', '4.3.2', { 'type-fest': 'npm:^0.21.3' }),
+        'other-escapes@npm:^1.0.0': registryEntry('other-escapes', '1.0.0', {
+          'type-fest': 'npm:^0.21.3',
+          minimatch: 'npm:^3.1.2',
+          postcss: 'npm:^8.4.0',
+        }),
+        'type-fest@npm:^2.0.0': registryEntry('type-fest', '2.19.0'),
+        'type-fest@npm:^0.21.3': registryEntry('type-fest', '0.21.3'),
+        'minimatch@npm:^5.1.8': registryEntry('minimatch', '5.1.9'),
+        'minimatch@npm:^3.1.2': registryEntry('minimatch', '3.1.2'),
+        'css-loader@npm:6.11.0': registryEntry('css-loader', '6.11.0', { postcss: 'npm:^8.4.33' }),
+        'postcss@npm:8.5.26': registryEntry('postcss', '8.5.26'),
+        'postcss@npm:^8.4.0': registryEntry('postcss', '8.4.49'),
+        'grpc-docs@npm:1.1.4': registryEntry('grpc-docs', '1.1.4', {
+          GendocuPublicApis: 'https://git.gendocu.com/gendocu/GendocuPublicApis.git#master',
+        }),
+        'GendocuPublicApis@npm:gendocu-public-apis@^1.0.0': [
+          'version: 1.0.6',
+          'resolution: "gendocu-public-apis@npm:1.0.6"',
+        ],
+      }),
+      { projectDir: dir },
+    );
+    expect(warnings()).toEqual([]);
+    expect(edgeStrings(graph)).toEqual(
+      expect.arrayContaining([
+        'graceful-fs-types@1.0.0 -> @types/node@18.19.130 [dependency]',
+        'graceful-fs-types@1.0.0 -> minimatch@5.1.9 [dependency]',
+        'grpc-docs@1.1.4 -> gendocu-public-apis@1.0.6 [dependency]',
+        'ansi-escapes@4.3.2 -> type-fest@2.19.0 [dependency]',
+        'css-loader@6.11.0 -> postcss@8.5.26 [dependency]',
+        // the resolutions scoped to another parent or range leave these alone
+        'other-escapes@1.0.0 -> type-fest@0.21.3 [dependency]',
+        'other-escapes@1.0.0 -> minimatch@3.1.2 [dependency]',
+        'other-escapes@1.0.0 -> postcss@8.4.49 [dependency]',
+      ]),
+    );
+  });
+
+  // jestjs/jest (from resolutions) and twentyhq/twenty (in a workspace)
+  it('finds patch: dependencies that berry bound to the workspace declaring them', () => {
+    const dir = tempProject({
+      'package.json': {
+        name: 'project',
+        workspaces: ['packages/*'],
+        resolutions: { 'lru-cache@^10.2.0': 'patch:lru-cache@npm:10.4.3#./.yarn/patches/lru-cache.patch' },
+      },
+      'packages/server/package.json': { name: 'server', dependencies: { typeorm: '0.3.31' } },
+    });
+    const patchedEntry = (name: string, version: string, patchFile: string, locator: string) => [
+      `version: ${version}`,
+      `resolution: "${name}@patch:${name}@npm%3A${version}#${patchFile}` +
+        `::version=${version}&hash=e5e8aa&locator=${locator}"`,
+    ];
+    const serverLocator = 'server%40workspace%3Apackages%2Fserver';
+    const graph = parser.parse(
+      berryLock({
+        'project@workspace:.': workspaceEntry('project', '.', { server: 'workspace:packages/server' }),
+        'server@workspace:packages/server': workspaceEntry('server', 'packages/server', {
+          typeorm: 'patch:typeorm@0.3.31#./patches/typeorm+0.3.31.patch',
+        }),
+        'typeorm@npm:0.3.31': registryEntry('typeorm', '0.3.31', { 'lru-cache': 'npm:^10.2.0' }),
+        [`typeorm@patch:typeorm@0.3.31#./patches/typeorm+0.3.31.patch::locator=${serverLocator}`]: [
+          ...patchedEntry('typeorm', '0.3.31', './patches/typeorm+0.3.31.patch', serverLocator),
+          ...dependencyLines({ 'lru-cache': 'npm:^10.2.0' }),
+        ],
+        'lru-cache@npm:10.4.3': registryEntry('lru-cache', '10.4.3'),
+        'lru-cache@patch:lru-cache@npm:10.4.3#./.yarn/patches/lru-cache.patch::locator=project%40workspace%3A.':
+          patchedEntry('lru-cache', '10.4.3', './.yarn/patches/lru-cache.patch', 'project%40workspace%3A.'),
+      }),
+      { projectDir: dir },
+    );
+    expect(warnings()).toEqual([]);
+    expect(edgeStrings(graph)).toEqual([
+      '(root) -> typeorm@0.3.31 [dependency]',
+      'typeorm@0.3.31 -> lru-cache@10.4.3 [dependency]',
+    ]);
+  });
+
+  // strapi/strapi
+  describe('catalog: dependencies', () => {
+    const lockfile = berryLock({
+      'project@workspace:.': workspaceEntry('project', '.', { vitest: 'catalog:', react: 'catalog:react18' }),
+      'vitest@npm:^4.0.18': registryEntry('vitest', '4.1.5'),
+      'react@npm:^18.3.0': registryEntry('react', '18.3.1'),
+      'react@npm:^19.0.0': registryEntry('react', '19.1.0'),
+    });
+
+    it('resolves them with the catalogs in .yarnrc.yml', () => {
+      const dir = tempProject({
+        'package.json': { name: 'project', dependencies: { vitest: 'catalog:', react: 'catalog:react18' } },
+        '.yarnrc.yml': [
+          'catalog:',
+          '  vitest: ^4.0.18',
+          'catalogs:',
+          '  react18:',
+          '    react: ^18.3.0',
+          '  react19:',
+          '    react: ^19.0.0',
+        ].join('\n'),
+      });
+      expect(edgeStrings(parser.parse(lockfile, { projectDir: dir }))).toEqual([
+        '(root) -> react@18.3.1 [dependency]',
+        '(root) -> vitest@4.1.5 [dependency]',
+      ]);
+      expect(warnings()).toEqual([]);
+    });
+
+    it('falls back to the only locked version without .yarnrc.yml, and warns when there are several', () => {
+      expect(edgeStrings(parser.parse(lockfile))).toEqual(['(root) -> vitest@4.1.5 [dependency]']);
+      expect(warnings()).toEqual([
+        'react@catalog:react18 is required by the project but missing from yarn.lock; the lockfile may be out of date',
+      ]);
+    });
+  });
+
+  it('reads resolution patterns: scoped names, parents, references, ranges and yarn v1 globs', () => {
+    expect(
+      parseResolutions({
+        '@types/node': '18.x',
+        'minimatch@^3.0.4': '^5.1.8',
+        '@vue/compiler-sfc/postcss': '8.5.26',
+        'css-loader@npm:6.11.0/@scope/postcss@npm:^8.0.0': '8.5.26',
+        '**/lodash': '^4.17.21',
+      }),
+    ).toEqual([
+      { from: undefined, name: '@types/node', range: undefined, replacement: '18.x' },
+      { from: undefined, name: 'minimatch', range: '^3.0.4', replacement: '^5.1.8' },
+      {
+        from: { name: '@vue/compiler-sfc', reference: undefined },
+        name: 'postcss',
+        range: undefined,
+        replacement: '8.5.26',
+      },
+      {
+        from: { name: 'css-loader', reference: 'npm:6.11.0' },
+        name: '@scope/postcss',
+        range: 'npm:^8.0.0',
+        replacement: '8.5.26',
+      },
+      { from: undefined, name: 'lodash', range: undefined, replacement: '^4.17.21' },
+    ]);
   });
 });
 
