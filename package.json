@@ -3,7 +3,7 @@
   "version": "0.1.0-alpha.0",
   "description": "Secure, simplified dependency management for developers",
   "homepage": "https://depradar.dev",
-  "license": "AGPL-3.0",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/depradar/depradar-cli.git"
@@ -51,6 +51,7 @@
     ".": "./dist/cli.js"
   },
   "files": [
+    "NOTICE",
     "dist"
   ],
   "devDependencies": {
