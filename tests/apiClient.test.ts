@@ -80,4 +80,12 @@ describe('ApiClient', () => {
     await new ApiClient('key').uploadScanResults(scan);
     expect(info).toHaveBeenCalledWith(expect.stringMatching(/https:\/\/depradar\.internal\.example$/));
   });
+
+  it('does not print a results link when the ingest was rate limited', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockFetch({ message: 'Rate limited', rateLimited: true, url: 'https://app.depradar.com/acme/example/main' });
+    expect(await new ApiClient('key').uploadScanResults(scan)).toBe(true);
+    expect(info).not.toHaveBeenCalledWith(expect.stringContaining('view them now'));
+    warn.mockRestore();
+  });
 });
