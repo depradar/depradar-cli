@@ -1,7 +1,7 @@
 <div align="center">
-  <a href="https://depradar.com">
+  <a href="https://www.depradar.com">
     <picture>
-      <img alt="DepRadar logo" src="https://depradar.com/assets/depradar-logo.svg" height="128">
+      <img alt="DepRadar logo" src="https://www.depradar.com/assets/depradar-logo.svg" height="128">
     </picture>
   </a>
   <h1>DepRadar</h1>
@@ -38,7 +38,7 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ### Quick Setup
 
-1. Sign up for an account at [depradar.com](https://depradar.com) to generate your API key
+1. Sign up for an account at [www.depradar.com](https://www.depradar.com) to generate your API key
 2. Set your API key as an environment variable:
    ```bash
    export DEPRADAR_API_KEY="your-api-key"
@@ -80,7 +80,7 @@ For CI/CD environments, simply set the API key as a secure environment variable:
 npx depradar scan
 ```
 
-For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://depradar.com/docs/ci-cd).
+For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://www.depradar.com/docs/ci-cd).
 
 ## Dashboard
 
@@ -93,7 +93,7 @@ After scanning, visit [app.depradar.com](https://app.depradar.com) to view your 
 
 ## Support
 
-- Documentation: [depradar.com/docs](https://depradar.com/docs)
+- Documentation: [www.depradar.com/docs](https://www.depradar.com/docs)
 - Issues: [GitHub Issues](https://github.com/depradar/depradar-cli/issues)
 - Email: [hello@depradar.com](mailto:hello@depradar.com)
 

@@ -2,7 +2,7 @@
   "name": "@depradar/schema",
   "version": "0.2.0",
   "description": "Wire contract (Zod schemas and types) for the DepRadar public API",
-  "homepage": "https://depradar.com",
+  "homepage": "https://www.depradar.com",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -15,7 +15,7 @@
   "author": {
     "name": "DepRadar",
     "email": "hello@depradar.com",
-    "url": "https://depradar.com"
+    "url": "https://www.depradar.com"
   },
   "sideEffects": false,
   "main": "dist/index.js",

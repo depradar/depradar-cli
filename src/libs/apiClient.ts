@@ -22,7 +22,7 @@ export default class ApiClient {
       throw Error(
         `No API key provided. Please use the DEPRADAR_API_KEY environment variable or --api-key flag to provide your API key.
 
-Don't have an API key yet? You can get one by signing up at https://depradar.com`,
+Don't have an API key yet? You can get one by signing up at https://www.depradar.com`,
       );
     }
   }
