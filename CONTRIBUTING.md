@@ -9,7 +9,7 @@ Open an issue at [github.com/depradar/depradar-cli/issues](https://github.com/de
 bug, include the CLI version (`depradar --version`), your Node version, which lockfile you use, and what you expected
 to happen.
 
-**Don't report security vulnerabilities in public issues.** Email [info@depradar.com](mailto:info@depradar.com)
+**Don't report security vulnerabilities in public issues.** Email [security@depradar.com](mailto:security@depradar.com)
 instead.
 
 For anything larger than a small fix, open an issue first so we can agree on the approach before you spend time on
