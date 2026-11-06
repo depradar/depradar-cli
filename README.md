@@ -1,7 +1,7 @@
 <div align="center">
-  <a href="https://depradar.dev">
+  <a href="https://depradar.com">
     <picture>
-      <img alt="DepRadar logo" src="https://depradar.dev/assets/depradar-logo.svg" height="128">
+      <img alt="DepRadar logo" src="https://depradar.com/assets/depradar-logo.svg" height="128">
     </picture>
   </a>
   <h1>DepRadar</h1>
@@ -38,7 +38,7 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ### Quick Setup
 
-1. Sign up for an account at [depradar.dev](https://depradar.dev) to generate your API key
+1. Sign up for an account at [depradar.com](https://depradar.com) to generate your API key
 2. Set your API key as an environment variable:
    ```bash
    export DEPRADAR_API_KEY="your-api-key"
@@ -47,7 +47,7 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
    ```bash
    npx depradar scan
    ```
-4. View your insights at [depradar.dev/dashboard](https://depradar.dev/dashboard)
+4. View your insights at [depradar.com/dashboard](https://depradar.com/dashboard)
 
 ## Usage
 
@@ -79,11 +79,11 @@ For CI/CD environments, simply set the API key as a secure environment variable:
 npx depradar scan
 ```
 
-For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://depradar.dev/docs/ci-cd-integration).
+For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://depradar.com/docs/ci-cd-integration).
 
 ## Dashboard
 
-After scanning, visit [depradar.dev/dashboard](https://depradar.dev/dashboard) to view your dependency insights, including:
+After scanning, visit [depradar.com/dashboard](https://depradar.com/dashboard) to view your dependency insights, including:
 
 - Dependency versions across repositories
 - Security vulnerabilities
@@ -92,9 +92,9 @@ After scanning, visit [depradar.dev/dashboard](https://depradar.dev/dashboard) t
 
 ## Support
 
-- Documentation: [depradar.dev/docs](https://depradar.dev/docs)
+- Documentation: [depradar.com/docs](https://depradar.com/docs)
 - Issues: [GitHub Issues](https://github.com/depradar/depradar-cli/issues)
-- Email: [info@depradar.dev](mailto:info@depradar.dev)
+- Email: [info@depradar.com](mailto:info@depradar.com)
 
 ## Contributing
 

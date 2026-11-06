@@ -2,7 +2,7 @@
   "name": "depradar",
   "version": "0.1.0-alpha.1",
   "description": "Secure, simplified dependency management for developers",
-  "homepage": "https://depradar.dev",
+  "homepage": "https://depradar.com",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -16,8 +16,8 @@
   ],
   "author": {
     "name": "DepRadar",
-    "email": "info@depradar.dev",
-    "url": "https://depradar.dev"
+    "email": "info@depradar.com",
+    "url": "https://depradar.com"
   },
   "contributors": [
     {
