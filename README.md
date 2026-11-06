@@ -94,7 +94,7 @@ After scanning, visit [depradar.com/dashboard](https://depradar.com/dashboard) t
 
 - Documentation: [depradar.com/docs](https://depradar.com/docs)
 - Issues: [GitHub Issues](https://github.com/depradar/depradar-cli/issues)
-- Email: [hello@depradar.com](mailto:info@depradar.com)
+- Email: [hello@depradar.com](mailto:hello@depradar.com)
 
 ## Contributing
 
