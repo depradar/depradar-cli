@@ -1,6 +1,6 @@
 {
   "name": "@depradar/schema",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Wire contract (Zod schemas and types) for the DepRadar ingest API",
   "homepage": "https://depradar.com",
   "license": "MIT",
