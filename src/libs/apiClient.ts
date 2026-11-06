@@ -1,6 +1,7 @@
 import { LogLevel, Print } from '../utils/print';
 import { z } from 'zod';
 import {
+  apiErrorSchema,
   SnapshotCreateRequest,
   snapshotCreateRequestSchema,
   snapshotCreateResponseSchema,
@@ -12,10 +13,6 @@ export type ScanBody = Omit<SnapshotCreateRequest, 'cliVersion'>;
 
 export const DEFAULT_API_URL = 'https://api.depradar.com';
 export const DEFAULT_APP_URL = 'https://app.depradar.com';
-
-// The server also returns `url`, a link to the reported branch's results.
-// It isn't in the published schema yet, so read it here without requiring it.
-const ingestResponseSchema = snapshotCreateResponseSchema.extend({ url: z.url().optional() });
 
 export default class ApiClient {
   private readonly apiUrl = (process.env.DEPRADAR_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
@@ -45,7 +42,7 @@ Don't have an API key yet? You can get one by signing up at https://depradar.com
         return false;
       }
 
-      const url = `${this.apiUrl}/api/snapshot/create`;
+      const url = `${this.apiUrl}/v1/snapshots`;
       Print.log('Uploading scan results...', LogLevel.verbose);
       Print.log({ url, body }, LogLevel.verbose);
 
@@ -62,7 +59,7 @@ Don't have an API key yet? You can get one by signing up at https://depradar.com
         throw response;
       }
 
-      const result = ingestResponseSchema.safeParse(await response.json().catch(() => undefined));
+      const result = snapshotCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
       if (result.success && result.data.rateLimited) {
         Print.log(result.data.message, LogLevel.warn);
         return true;
@@ -76,9 +73,9 @@ Don't have an API key yet? You can get one by signing up at https://depradar.com
       Print.log('Failed to upload scan results', LogLevel.error);
 
       if (error instanceof Response) {
-        const result = snapshotCreateResponseSchema.safeParse(await error.json().catch(() => undefined));
+        const result = apiErrorSchema.safeParse(await error.json().catch(() => undefined));
         Print.log(
-          result.success ? result.data.message : `Unexpected error: ${error.statusText} (${error.status})`,
+          result.success ? result.data.error.message : `Unexpected error: ${error.statusText} (${error.status})`,
           LogLevel.error,
         );
       } else {

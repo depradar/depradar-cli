@@ -35,14 +35,14 @@ describe('ApiClient', () => {
   it('uploads to the DepRadar API by default', async () => {
     const fetchMock = mockFetch({ message: 'ok' });
     await new ApiClient('key').uploadScanResults(scan);
-    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_API_URL}/api/snapshot/create`, expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_API_URL}/v1/snapshots`, expect.anything());
   });
 
   it('uploads to DEPRADAR_API_URL when set', async () => {
     process.env.DEPRADAR_API_URL = 'https://depradar.internal.example/';
     const fetchMock = mockFetch({ message: 'ok' });
     await new ApiClient('key').uploadScanResults(scan);
-    expect(fetchMock).toHaveBeenCalledWith('https://depradar.internal.example/api/snapshot/create', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith('https://depradar.internal.example/v1/snapshots', expect.anything());
   });
 
   it('links to the results URL the server returns', async () => {
@@ -55,6 +55,23 @@ describe('ApiClient', () => {
     mockFetch({ message: 'ok' });
     await new ApiClient('key').uploadScanResults(scan);
     expect(info).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${DEFAULT_APP_URL}$`)));
+  });
+
+  it('shows the message from an API error', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockFetch(
+      { error: { code: 'repository_limit_reached', message: 'Your plan allows 3 repositories.' } },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    expect(await new ApiClient('key').uploadScanResults(scan)).toBe(false);
+    expect(error).toHaveBeenCalledWith('Your plan allows 3 repositories.');
+  });
+
+  it('falls back to the status for a response that is not an API error', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockFetch({ unexpected: true }, { status: 502, statusText: 'Bad Gateway' });
+    await new ApiClient('key').uploadScanResults(scan);
+    expect(error).toHaveBeenCalledWith('Unexpected error: Bad Gateway (502)');
   });
 
   it('falls back to DEPRADAR_API_URL for self-hosted installs', async () => {
