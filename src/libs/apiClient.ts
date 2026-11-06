@@ -11,14 +11,14 @@ import packageJson from '../../package.json';
 export type ScanBody = Omit<SnapshotCreateRequest, 'cliVersion'>;
 
 export default class ApiClient {
-  private readonly baseUrl = process.env.DEPRADAR_API_URL || 'https://depradar.dev';
+  private readonly baseUrl = process.env.DEPRADAR_API_URL || 'https://depradar.com';
 
   constructor(private apiKey: string) {
     if (!this.apiKey) {
       throw Error(
         `No API key provided. Please use the DEPRADAR_API_KEY environment variable or --api-key flag to provide your API key.
 
-Don't have an API key yet? You can get one by signing up at https://depradar.dev`,
+Don't have an API key yet? You can get one by signing up at https://depradar.com`,
       );
     }
   }
