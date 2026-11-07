@@ -48,13 +48,27 @@ export const snapshotCreateRequestSchema = z
   .strict();
 
 /**
- * Every response from `POST /api/snapshot/create`, success or error.
- * `rateLimited` is set on a 200 when the snapshot was received but not
- * processed because an anti-abuse ingest ceiling was hit.
+ * A successful response from `POST /v1/snapshots`: 201 when a new snapshot was
+ * stored, 200 when the graph was unchanged or the ingest was rate limited.
+ * `rateLimited` is set when the snapshot was received but not processed
+ * because an anti-abuse ingest ceiling was hit. `url` links to the reported
+ * branch's results in the DepRadar app.
  */
 export const snapshotCreateResponseSchema = z.object({
   message: z.string(),
   rateLimited: z.boolean().optional(),
+  url: z.url().optional(),
+});
+
+/**
+ * Every non-2xx response from the public API (`/v1`). `message` is for people;
+ * `code` is stable, so programs can branch on it. New codes may be added.
+ */
+export const apiErrorSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+  }),
 });
 
 export type DependencyNode = z.infer<typeof dependencyNodeSchema>;
@@ -62,3 +76,4 @@ export type DependencyEdge = z.infer<typeof dependencyEdgeSchema>;
 export type DependencyGraph = z.infer<typeof dependencyGraphSchema>;
 export type SnapshotCreateRequest = z.infer<typeof snapshotCreateRequestSchema>;
 export type SnapshotCreateResponse = z.infer<typeof snapshotCreateResponseSchema>;
+export type ApiError = z.infer<typeof apiErrorSchema>;

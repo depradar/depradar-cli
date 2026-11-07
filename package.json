@@ -2,7 +2,7 @@
   "name": "depradar",
   "version": "0.1.0-alpha.2",
   "description": "Secure, simplified dependency management for developers",
-  "homepage": "https://depradar.com",
+  "homepage": "https://www.depradar.com",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -17,7 +17,7 @@
   "author": {
     "name": "DepRadar",
     "email": "hello@depradar.com",
-    "url": "https://depradar.com"
+    "url": "https://www.depradar.com"
   },
   "contributors": [
     {
@@ -55,7 +55,7 @@
     "dist"
   ],
   "devDependencies": {
-    "@depradar/schema": "^0.1.0",
+    "@depradar/schema": "^0.2.0",
     "@eslint/js": "^10.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.5",

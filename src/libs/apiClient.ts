@@ -1,6 +1,7 @@
 import { LogLevel, Print } from '../utils/print';
 import { z } from 'zod';
 import {
+  apiErrorSchema,
   SnapshotCreateRequest,
   snapshotCreateRequestSchema,
   snapshotCreateResponseSchema,
@@ -10,15 +11,18 @@ import packageJson from '../../package.json';
 /** The ingest request minus `cliVersion`, which the client fills in. */
 export type ScanBody = Omit<SnapshotCreateRequest, 'cliVersion'>;
 
+export const DEFAULT_API_URL = 'https://api.depradar.com';
+export const DEFAULT_APP_URL = 'https://app.depradar.com';
+
 export default class ApiClient {
-  private readonly baseUrl = process.env.DEPRADAR_API_URL || 'https://depradar.com';
+  private readonly apiUrl = (process.env.DEPRADAR_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
 
   constructor(private apiKey: string) {
     if (!this.apiKey) {
       throw Error(
         `No API key provided. Please use the DEPRADAR_API_KEY environment variable or --api-key flag to provide your API key.
 
-Don't have an API key yet? You can get one by signing up at https://depradar.com`,
+Don't have an API key yet? You can get one by signing up at https://www.depradar.com`,
       );
     }
   }
@@ -38,7 +42,7 @@ Don't have an API key yet? You can get one by signing up at https://depradar.com
         return false;
       }
 
-      const url = `${this.baseUrl}/api/snapshot/create`;
+      const url = `${this.apiUrl}/v1/snapshots`;
       Print.log('Uploading scan results...', LogLevel.verbose);
       Print.log({ url, body }, LogLevel.verbose);
 
@@ -61,16 +65,17 @@ Don't have an API key yet? You can get one by signing up at https://depradar.com
         return true;
       }
 
-      Print.log(`Scan results uploaded successfully, view them now at ${this.baseUrl}/dashboard`, LogLevel.info);
+      const resultsUrl = (result.success && result.data.url) || this.appUrl();
+      Print.log(`Scan results uploaded successfully, view them now at ${resultsUrl}`, LogLevel.info);
 
       return true;
     } catch (error) {
       Print.log('Failed to upload scan results', LogLevel.error);
 
       if (error instanceof Response) {
-        const result = snapshotCreateResponseSchema.safeParse(await error.json().catch(() => undefined));
+        const result = apiErrorSchema.safeParse(await error.json().catch(() => undefined));
         Print.log(
-          result.success ? result.data.message : `Unexpected error: ${error.statusText} (${error.status})`,
+          result.success ? result.data.error.message : `Unexpected error: ${error.statusText} (${error.status})`,
           LogLevel.error,
         );
       } else {
@@ -79,5 +84,10 @@ Don't have an API key yet? You can get one by signing up at https://depradar.com
 
       return false;
     }
+  }
+
+  /** Where to send people if the server didn't return a results link. Self-hosted installs serve the app and API from one origin. */
+  private appUrl(): string {
+    return process.env.DEPRADAR_API_URL ? this.apiUrl : DEFAULT_APP_URL;
   }
 }

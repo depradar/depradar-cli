@@ -5,7 +5,7 @@ This repository publishes two npm packages:
 | Package | Source | Release tag | Contents |
 | --- | --- | --- | --- |
 | [`depradar`](https://www.npmjs.com/package/depradar) | repository root | `v<version>` | The CLI |
-| [`@depradar/schema`](https://www.npmjs.com/package/@depradar/schema) | `packages/schema` | `schema-v<version>` | The ingest API contract, shared with the DepRadar server |
+| [`@depradar/schema`](https://www.npmjs.com/package/@depradar/schema) | `packages/schema` | `schema-v<version>` | The public API contract (`api.depradar.com/v1`), shared with the DepRadar server |
 
 Both are published by [`.github/workflows/release.yml`](.github/workflows/release.yml) when a GitHub release is
 published. That workflow first runs the same checks as pull requests
@@ -14,7 +14,7 @@ published. That workflow first runs the same checks as pull requests
 
 ## Releasing the CLI
 
-1. **Bump the version** on a branch and merge it into `main` through `dev` as usual:
+1. **Bump the version** on a branch and merge it into `main` through a pull request:
 
    ```bash
    npm version 0.1.0-alpha.1 --no-git-tag-version   # updates package.json and package-lock.json

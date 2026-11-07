@@ -1,4 +1,5 @@
 import {
+  apiErrorSchema,
   Ecosystem,
   ROOT_COMPONENT_ID,
   snapshotCreateRequestSchema,
@@ -61,5 +62,20 @@ describe('ingest API contract', () => {
     const result = snapshotCreateResponseSchema.parse({ message: 'Rate limited', rateLimited: true });
 
     expect(result.rateLimited).toBe(true);
+  });
+
+  it('parses the results link', () => {
+    const result = snapshotCreateResponseSchema.parse({
+      message: 'Update successful',
+      url: 'https://app.depradar.com/a/b/main',
+    });
+
+    expect(result.url).toBe('https://app.depradar.com/a/b/main');
+  });
+
+  it('parses error responses', () => {
+    const result = apiErrorSchema.parse({ error: { code: 'unauthorized', message: 'Check your API key' } });
+
+    expect(result.error.code).toBe('unauthorized');
   });
 });
