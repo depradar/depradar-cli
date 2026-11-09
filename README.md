@@ -76,8 +76,8 @@ npx depradar scan [options]
 ### Repository and Branch Detection
 
 The repository is identified by its path on the Git host, such as `acme/api` or `group/subgroup/project`, so
-repositories with the same name under different owners stay separate. Keep it the same on every scan: a different
-path shows up as a different repository.
+repositories with the same name under different owners stay separate. Keep it the same on every scan: case is
+ignored, but a different path shows up as a different repository.
 
 The repository path comes from the `origin` remote, or the only remote if there is no `origin`. The branch is the
 checked-out branch. CI checkouts usually have a detached HEAD, so there the branch comes from the CI provider's
