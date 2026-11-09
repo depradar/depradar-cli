@@ -1,6 +1,6 @@
 import path from 'path';
 import { scan } from '../src/libs/scan';
-import GitHelper from '../src/libs/gitHelper';
+import * as detection from '../src/libs/repositoryDetection';
 
 const fixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
 
@@ -27,24 +27,30 @@ describe('scan', () => {
   });
 
   it('fails when the repository name cannot be detected', async () => {
-    jest.spyOn(GitHelper, 'getRepositoryName').mockReturnValue(null);
+    jest
+      .spyOn(detection, 'detectRepository')
+      .mockReturnValue({ value: null, reason: 'the Git repository has no remotes' });
     const fetchMock = mockFetch({ message: 'ok' });
 
     const ok = await scan({ apiKey: 'key', branch: 'main' });
 
     expect(ok).toBe(false);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('--repository'));
+    expect(error).toHaveBeenCalledWith(
+      'Could not detect the repository name: the Git repository has no remotes. Pass it with --repository or set DEPRADAR_REPOSITORY.',
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('fails when the branch name cannot be detected', async () => {
-    jest.spyOn(GitHelper, 'getBranchName').mockReturnValue(null);
+    jest.spyOn(detection, 'detectBranch').mockReturnValue({ value: null, reason: 'HEAD is detached' });
     const fetchMock = mockFetch({ message: 'ok' });
 
     const ok = await scan({ apiKey: 'key', repository: 'example' });
 
     expect(ok).toBe(false);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('--branch'));
+    expect(error).toHaveBeenCalledWith(
+      'Could not detect the branch name: HEAD is detached. Pass it with --branch or set DEPRADAR_BRANCH.',
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -82,12 +88,31 @@ describe('scan', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('uses detected values', async () => {
+    jest.spyOn(detection, 'detectRepository').mockReturnValue({ value: 'acme/api', source: 'the Git remote' });
+    jest.spyOn(detection, 'detectBranch').mockReturnValue({ value: 'main', source: 'Git' });
+    const fetchMock = mockFetch({ message: 'ok' });
+
+    expect(await scan({ apiKey: 'key' })).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api', branch: 'main' });
+  });
+
+  it('prefers the values passed in', async () => {
+    const detect = jest.spyOn(detection, 'detectRepository');
+    const fetchMock = mockFetch({ message: 'ok' });
+
+    expect(await scan({ apiKey: 'key', repository: ' acme/api ', branch: 'main' })).toBe(true);
+    expect(detect).not.toHaveBeenCalled();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api' });
+  });
+
   it('does not upload in dry-run mode', async () => {
     const fetchMock = mockFetch({ message: 'ok' });
 
     const ok = await scan({ repository: 'example', branch: 'main', dryRun: true });
 
     expect(ok).toBe(true);
+    expect(console.info).toHaveBeenCalledWith('Dry run: results for example (main) will not be uploaded');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

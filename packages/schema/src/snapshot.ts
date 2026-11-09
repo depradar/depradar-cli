@@ -39,8 +39,12 @@ export const dependencyGraphSchema = z.object({
  */
 export const snapshotCreateRequestSchema = z
   .object({
-    repository: z.string(),
-    branch: z.string(),
+    /**
+     * The repository's path on its Git host, such as `acme/api` or `group/subgroup/project`.
+     * Identifies the repository within the team, so it must be the same on every scan.
+     */
+    repository: z.string().min(1),
+    branch: z.string().min(1),
     ecosystem: z.enum(Ecosystem),
     cliVersion: z.string().min(1).max(64),
     graph: dependencyGraphSchema,

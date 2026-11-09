@@ -1,7 +1,7 @@
 import { LogLevel, Print } from '@/utils/print';
 import LockFile from '@/libs/lockFile';
 import ApiHelper, { ScanBody } from '@/libs/apiClient';
-import GitHelper from '@/libs/gitHelper';
+import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
 import { Ecosystem } from '@depradar/schema';
 import { buildTreeFromGraph } from '@/utils/treeBuilder';
 
@@ -10,6 +10,27 @@ export interface ScanOptions {
   repository?: string;
   branch?: string;
   dryRun?: boolean;
+}
+
+const OVERRIDES = {
+  repository: '--repository or set DEPRADAR_REPOSITORY',
+  branch: '--branch or set DEPRADAR_BRANCH',
+};
+
+/** The value passed on the command line, or the detected one. Logs why when neither is available. */
+function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect: () => Detection): string | null {
+  if (given?.trim()) {
+    return given.trim();
+  }
+
+  const detected = detect();
+  if (detected.value !== null) {
+    Print.log(`Using ${kind} ${detected.value} from ${detected.source}`, LogLevel.verbose);
+    return detected.value;
+  }
+
+  Print.log(`Could not detect the ${kind} name: ${detected.reason}. Pass it with ${OVERRIDES[kind]}.`, LogLevel.error);
+  return null;
 }
 
 /**
@@ -27,15 +48,8 @@ export async function scan(options: ScanOptions): Promise<boolean> {
     Print.log('Found dependencies:', LogLevel.info);
     Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
 
-    const repository = options.repository || GitHelper.getRepositoryName();
-    const branch = options.branch || GitHelper.getBranchName();
-
-    if (!repository) {
-      Print.log('Could not detect the repository name. Pass it with --repository.', LogLevel.error);
-    }
-    if (!branch) {
-      Print.log('Could not detect the branch name. Pass it with --branch.', LogLevel.error);
-    }
+    const repository = resolve('repository', options.repository, detectRepository);
+    const branch = resolve('branch', options.branch, detectBranch);
     if (!repository || !branch) {
       return false;
     }
@@ -48,7 +62,7 @@ export async function scan(options: ScanOptions): Promise<boolean> {
     };
 
     if (options.dryRun) {
-      Print.log('Running in dry-run mode, results will not be uploaded', LogLevel.info);
+      Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
       return true;
     }
 

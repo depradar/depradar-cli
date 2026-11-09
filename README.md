@@ -60,8 +60,8 @@ npx depradar scan [options]
 ### Options
 
 - `-k, --api-key <value>`: Your API key (using environment variable is recommended for security)
-- `-r, --repository <value>`: Repository name (optional, auto-detected when possible)
-- `-b, --branch <value>`: Branch name (optional, auto-detected when possible)
+- `-r, --repository <value>`: Repository path, such as `acme/api` (optional, detected when omitted)
+- `-b, --branch <value>`: Branch name (optional, detected when omitted)
 - `-d, --dry-run`: Run scan without uploading results
 - `-v, --version`: Show version information
 - `--verbose`: Enable verbose logging
@@ -70,6 +70,28 @@ npx depradar scan [options]
 
 - `DEPRADAR_API_KEY`: Your DepRadar API key (recommended method for security)
 - `DEPRADAR_API_URL`: Where to upload results. Defaults to `https://api.depradar.com`
+- `DEPRADAR_REPOSITORY`: Repository path, used instead of detecting it. `--repository` takes precedence
+- `DEPRADAR_BRANCH`: Branch name, used instead of detecting it. `--branch` takes precedence
+
+### Repository and Branch Detection
+
+The repository is identified by its path on the Git host, such as `acme/api` or `group/subgroup/project`, so
+repositories with the same name under different owners stay separate. Keep it the same on every scan: a different
+path shows up as a different repository.
+
+The repository path comes from the `origin` remote, or the only remote if there is no `origin`. The branch is the
+checked-out branch. CI checkouts usually have a detached HEAD, so there the branch comes from the CI provider's
+variables. Supported providers are GitHub Actions, GitLab CI, Bitbucket Pipelines, Azure Pipelines, CircleCI,
+Jenkins, Buildkite, Travis CI and AWS CodeBuild. For pull and merge requests, the source branch is used.
+
+The scan fails, rather than guessing, when:
+
+- the CI variables describe a different repository from the one checked out (for example, a workflow that checks
+  out another repository and scans it), as the branch variables would be wrong
+- it is a tag build, which has no branch
+
+Pass `--repository` and `--branch`, or set `DEPRADAR_REPOSITORY` and `DEPRADAR_BRANCH`, in those cases or on a CI
+system not listed above. `--dry-run` prints what was detected without uploading.
 
 ### CI/CD Integration
 
@@ -79,6 +101,10 @@ For CI/CD environments, simply set the API key as a secure environment variable:
 # API key should be set as a secret in your CI system
 npx depradar scan
 ```
+
+The scan exits with a non-zero code if it can't read the lock file, can't detect the repository or branch, or the
+upload fails, so the CI step fails rather than passing with nothing uploaded. If DepRadar is rate limiting uploads,
+the scan prints a warning and exits 0.
 
 For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://www.depradar.com/docs/ci-cd).
 

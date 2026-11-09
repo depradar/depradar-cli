@@ -1,57 +1,66 @@
 import { execFileSync } from 'child_process';
 import { Print, LogLevel } from '@/utils/print';
 
-export interface GitHelperOptions {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
+const AZURE_HOST = /(^|\.)(dev\.azure\.com|visualstudio\.com)$/i;
+const AZURE_SSH_HOST = /^(ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)$/i;
+const CODECOMMIT_HOST = /^git-codecommit\..*\.amazonaws\.com$/i;
+
+function lastSegment(path: string): string | null {
+  return path.split(/[/\\]/).filter(Boolean).pop() ?? null;
+}
+
+/** Splits a remote URL into host and path. Returns null for local paths, which have no host. */
+function splitRemoteUrl(remoteUrl: string): { host: string; path: string } | null {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(remoteUrl)) {
+    try {
+      const url = new URL(remoteUrl);
+      return url.protocol === 'file:' ? null : { host: url.hostname, path: decodeURIComponent(url.pathname) };
+    } catch {
+      return null;
+    }
+  }
+
+  // scp-style `[user@]host:path`, but not a Windows drive such as `C:\repos\api`.
+  const scp = remoteUrl.match(/^(?:[^@/]+@)?([^:/\\]{2,}):(.*)$/);
+  return scp ? { host: scp[1], path: scp[2] } : null;
 }
 
 /**
- * Takes the last path segment of a remote URL, minus any `.git` suffix. Handles https, ssh
- * (`git@host:owner/repo.git`), `ssh://` and `file://` URLs, local paths, and proxied URLs.
+ * The repository's path on its host, such as `acme/api` or `group/subgroup/project`, from a remote URL.
+ * Handles https, ssh and scp-style URLs, with or without `.git`, and Azure DevOps and CodeCommit URLs.
+ * A local path or `file://` URL has no owner, so only its last segment is returned.
  */
-export function parseRepositoryName(remoteUrl: string): string | null {
+export function parseRepositoryPath(remoteUrl: string): string | null {
   const trimmed = remoteUrl
     .trim()
     .replace(/[/\\]+$/, '')
     .replace(/\.git$/i, '');
-  const name = trimmed.split(/[/\\:]/).pop();
-  return name || null;
-}
+  if (!trimmed) {
+    return null;
+  }
 
-function lastSegment(value: string | undefined): string | null {
-  return value ? parseRepositoryName(value) : null;
-}
+  const remote = splitRemoteUrl(trimmed);
+  if (!remote) {
+    return lastSegment(trimmed);
+  }
 
-function stripHeadsRef(ref: string | undefined): string | null {
-  return ref?.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
-}
+  let segments = remote.path.split('/').filter(Boolean);
 
-/** Repository name from CI variables, for checkouts with no usable remote. */
-function repositoryFromCi(env: NodeJS.ProcessEnv): string | null {
-  return (
-    lastSegment(env.GITHUB_REPOSITORY) ??
-    lastSegment(env.CI_PROJECT_PATH) ??
-    lastSegment(env.BITBUCKET_REPO_SLUG) ??
-    lastSegment(env.BUILD_REPOSITORY_NAME)
-  );
-}
+  if (CODECOMMIT_HOST.test(remote.host)) {
+    // https://git-codecommit.<region>.amazonaws.com/v1/repos/<name>
+    segments = segments.slice(-1);
+  } else if (AZURE_HOST.test(remote.host)) {
+    // https://dev.azure.com/org/project/_git/repo, git@ssh.dev.azure.com:v3/org/project/repo,
+    // https://org.visualstudio.com/[DefaultCollection/]project/_git/repo
+    segments = segments.filter((segment) => segment !== '_git' && segment !== 'DefaultCollection');
+    if (AZURE_SSH_HOST.test(remote.host) && segments[0] === 'v3') {
+      segments = segments.slice(1);
+    } else if (/\.visualstudio\.com$/i.test(remote.host)) {
+      segments = [remote.host.split('.')[0], ...segments];
+    }
+  }
 
-/**
- * Branch name from CI variables. CI checkouts are usually a detached HEAD, so git can't tell us.
- * Tag builds are ignored: GITHUB_REF_NAME and BUILD_SOURCEBRANCH are only used when they name a branch.
- */
-function branchFromCi(env: NodeJS.ProcessEnv): string | null {
-  return (
-    env.GITHUB_HEAD_REF ||
-    (env.GITHUB_REF_TYPE === 'branch' ? env.GITHUB_REF_NAME : undefined) ||
-    env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME ||
-    env.CI_COMMIT_BRANCH ||
-    env.BITBUCKET_BRANCH ||
-    stripHeadsRef(env.SYSTEM_PULLREQUEST_SOURCEBRANCH) ||
-    stripHeadsRef(env.BUILD_SOURCEBRANCH) ||
-    null
-  );
+  return segments.join('/') || null;
 }
 
 function git(args: string[], cwd: string): string | null {
@@ -64,27 +73,46 @@ function git(args: string[], cwd: string): string | null {
   }
 }
 
-class GitHelper {
-  /**
-   * The repository name, from the `origin` remote (or the only remote, if there is no `origin`),
-   * falling back to CI variables.
-   */
-  static getRepositoryName({ cwd = process.cwd(), env = process.env }: GitHelperOptions = {}): string | null {
-    let remoteUrl = git(['config', '--get', 'remote.origin.url'], cwd);
-    if (!remoteUrl) {
-      const remotes = git(['remote'], cwd)?.split('\n') ?? [];
-      if (remotes.length === 1) {
-        remoteUrl = git(['config', '--get', `remote.${remotes[0]}.url`], cwd);
-      }
-    }
+export type RemoteResult = { url: string } | { url: null; reason: string };
 
-    return (remoteUrl && parseRepositoryName(remoteUrl)) || repositoryFromCi(env);
+class GitHelper {
+  /** Whether `cwd` is inside a Git working tree. False if Git isn't installed. */
+  static isRepository(cwd: string = process.cwd()): boolean {
+    return git(['rev-parse', '--is-inside-work-tree'], cwd) === 'true';
   }
 
-  /** The checked-out branch, falling back to CI variables when HEAD is detached or there is no repository. */
-  static getBranchName({ cwd = process.cwd(), env = process.env }: GitHelperOptions = {}): string | null {
-    // Unlike `rev-parse --abbrev-ref`, this works on a branch with no commits and fails, rather than printing "HEAD", when detached.
-    return git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd) ?? branchFromCi(env);
+  /**
+   * The URL of the `origin` remote, or of the only remote if there is no `origin`.
+   * Read from config rather than `git remote get-url`, so `url.<base>.insteadOf` rewrites (often used to route
+   * through a proxy or mirror) don't change the result.
+   */
+  static getRemoteUrl(cwd: string = process.cwd()): RemoteResult {
+    const origin = git(['config', '--get', 'remote.origin.url'], cwd);
+    if (origin) {
+      return { url: origin };
+    }
+
+    const remotes = git(['remote'], cwd)?.split('\n') ?? [];
+    if (remotes.length === 0) {
+      return { url: null, reason: 'the Git repository has no remotes' };
+    }
+    if (remotes.length > 1) {
+      return {
+        url: null,
+        reason: `the Git repository has several remotes and none is named origin (${remotes.join(', ')})`,
+      };
+    }
+
+    const url = git(['config', '--get', `remote.${remotes[0]}.url`], cwd);
+    return url ? { url } : { url: null, reason: `the ${remotes[0]} remote has no URL` };
+  }
+
+  /**
+   * The checked-out branch, or null when HEAD is detached.
+   * Unlike `rev-parse --abbrev-ref HEAD`, this works on a branch with no commits and never returns "HEAD".
+   */
+  static getBranchName(cwd: string = process.cwd()): string | null {
+    return git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd);
   }
 }
 

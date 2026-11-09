@@ -1,43 +1,41 @@
-import { execFileSync } from 'child_process';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
-import GitHelper, { parseRepositoryName } from '../src/libs/gitHelper';
+import GitHelper, { parseRepositoryPath } from '../src/libs/gitHelper';
+import { commit, git, makeRepo, remove, tempDir } from './gitRepo';
 
-const noCi = {};
-
-function run(cwd: string, ...args: string[]) {
-  execFileSync('git', args, { cwd, stdio: 'ignore' });
-}
-
-/** A repository with one commit, on `main`. */
-function makeRepo(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-git-'));
-  run(dir, 'init', '-q', '-b', 'main');
-  run(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'init');
-  return dir;
-}
-
-describe('parseRepositoryName', () => {
+describe('parseRepositoryPath', () => {
   it.each([
-    ['https://github.com/depradar/depradar-cli.git', 'depradar-cli'],
-    ['https://github.com/depradar/depradar-cli', 'depradar-cli'],
-    ['https://github.com/depradar/depradar-cli/', 'depradar-cli'],
-    ['git@github.com:depradar/depradar-cli.git', 'depradar-cli'],
-    ['git@github.com:depradar-cli', 'depradar-cli'],
-    ['ssh://git@github.com:22/depradar/depradar-cli.git', 'depradar-cli'],
-    ['https://gitlab.com/group/subgroup/depradar-cli.git', 'depradar-cli'],
-    ['https://dev.azure.com/org/project/_git/depradar-cli', 'depradar-cli'],
-    ['http://127.0.0.1:41234/git/depradar/depradar-cli', 'depradar-cli'],
-    ['file:///srv/git/depradar-cli.git', 'depradar-cli'],
-    ['C:\\repos\\depradar-cli', 'depradar-cli'],
-    ['  https://github.com/depradar/depradar-cli.git\n', 'depradar-cli'],
+    ['https://github.com/acme/api.git', 'acme/api'],
+    ['https://github.com/acme/api', 'acme/api'],
+    ['https://github.com/acme/api/', 'acme/api'],
+    ['  https://github.com/acme/api.git\n', 'acme/api'],
+    ['https://x-access-token:secret@github.com/acme/api.git', 'acme/api'],
+    ['git@github.com:acme/api.git', 'acme/api'],
+    ['github.com:acme/api', 'acme/api'],
+    ['ssh://git@github.com/acme/api.git', 'acme/api'],
+    ['ssh://git@bitbucket.example.com:7999/proj/api.git', 'proj/api'],
+    ['https://gitlab.com/group/subgroup/api.git', 'group/subgroup/api'],
+    ['https://gitlab-ci-token:secret@gitlab.example.com/group/api.git', 'group/api'],
+    ['https://bitbucket.org/workspace/api.git', 'workspace/api'],
+    ['https://dev.azure.com/org/project/_git/api', 'org/project/api'],
+    ['https://org@dev.azure.com/org/project/_git/api', 'org/project/api'],
+    ['git@ssh.dev.azure.com:v3/org/project/api', 'org/project/api'],
+    ['https://org.visualstudio.com/project/_git/api', 'org/project/api'],
+    ['https://org.visualstudio.com/DefaultCollection/project/_git/api', 'org/project/api'],
+    ['org@vs-ssh.visualstudio.com:v3/org/project/api', 'org/project/api'],
+    ['https://git-codecommit.eu-west-1.amazonaws.com/v1/repos/api', 'api'],
+    ['https://example.com/my%20group/api.git', 'my group/api'],
+    ['file:///srv/git/api.git', 'api'],
+    ['/srv/git/api.git', 'api'],
+    ['../api', 'api'],
+    ['C:\\repos\\api', 'api'],
+    ['C:/repos/api.git', 'api'],
   ])('%s', (url, expected) => {
-    expect(parseRepositoryName(url)).toBe(expected);
+    expect(parseRepositoryPath(url)).toBe(expected);
   });
 
-  it('returns null for an empty URL', () => {
-    expect(parseRepositoryName('')).toBeNull();
+  it.each([[''], ['   '], ['https://github.com/'], ['.git']])('returns null for %j', (url) => {
+    expect(parseRepositoryPath(url)).toBeNull();
   });
 });
 
@@ -49,144 +47,95 @@ describe('GitHelper', () => {
   });
 
   afterEach(() => {
-    fs.rmSync(repo, { recursive: true, force: true });
+    remove(repo);
   });
 
-  describe('getRepositoryName', () => {
-    it('reads an origin URL with no .git suffix', () => {
-      run(repo, 'remote', 'add', 'origin', 'https://github.com/depradar/depradar-cli');
-      expect(GitHelper.getRepositoryName({ cwd: repo, env: noCi })).toBe('depradar-cli');
-    });
-
-    it('reads an ssh origin URL', () => {
-      run(repo, 'remote', 'add', 'origin', 'git@github.com:depradar/depradar-cli.git');
-      expect(GitHelper.getRepositoryName({ cwd: repo, env: noCi })).toBe('depradar-cli');
-    });
-
-    it('works from a subdirectory', () => {
-      run(repo, 'remote', 'add', 'origin', 'https://github.com/depradar/depradar-cli.git');
+  describe('isRepository', () => {
+    it('is true in a repository and its subdirectories', () => {
       const sub = path.join(repo, 'packages', 'app');
       fs.mkdirSync(sub, { recursive: true });
-      expect(GitHelper.getRepositoryName({ cwd: sub, env: noCi })).toBe('depradar-cli');
+      expect(GitHelper.isRepository(repo)).toBe(true);
+      expect(GitHelper.isRepository(sub)).toBe(true);
     });
 
-    it('works in a shallow clone', () => {
-      run(
-        repo,
-        '-c',
-        'user.name=Test',
-        '-c',
-        'user.email=test@example.com',
-        'commit',
-        '-q',
-        '--allow-empty',
-        '-m',
-        'two',
-      );
-      const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-shallow-'));
+    it('is false outside a repository', () => {
+      const dir = tempDir();
       try {
-        run(clone, 'clone', '-q', '--depth', '1', `file://${repo}`, 'depradar-cli');
-        const checkout = path.join(clone, 'depradar-cli');
-        execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/depradar/depradar-cli'], {
-          cwd: checkout,
-        });
-        expect(
-          execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: checkout, encoding: 'utf-8' }).trim(),
-        ).toBe('true');
-        expect(GitHelper.getRepositoryName({ cwd: checkout, env: noCi })).toBe('depradar-cli');
-        expect(GitHelper.getBranchName({ cwd: checkout, env: noCi })).toBe('main');
+        expect(GitHelper.isRepository(dir)).toBe(false);
       } finally {
-        fs.rmSync(clone, { recursive: true, force: true });
+        remove(dir);
       }
+    });
+  });
+
+  describe('getRemoteUrl', () => {
+    it('reads origin', () => {
+      git(repo, 'remote', 'add', 'origin', 'https://github.com/acme/api');
+      expect(GitHelper.getRemoteUrl(repo)).toEqual({ url: 'https://github.com/acme/api' });
+    });
+
+    it('reads origin from a subdirectory', () => {
+      git(repo, 'remote', 'add', 'origin', 'https://github.com/acme/api');
+      const sub = path.join(repo, 'packages', 'app');
+      fs.mkdirSync(sub, { recursive: true });
+      expect(GitHelper.getRemoteUrl(sub)).toEqual({ url: 'https://github.com/acme/api' });
+    });
+
+    it('ignores insteadOf rewrites', () => {
+      git(repo, 'remote', 'add', 'origin', 'https://github.com/acme/api');
+      git(repo, 'config', 'url.http://127.0.0.1:8080/git/.insteadOf', 'https://github.com/');
+      expect(git(repo, 'remote', 'get-url', 'origin')).toBe('http://127.0.0.1:8080/git/acme/api');
+      expect(GitHelper.getRemoteUrl(repo)).toEqual({ url: 'https://github.com/acme/api' });
     });
 
     it('uses the only remote when there is no origin', () => {
-      run(repo, 'remote', 'add', 'upstream', 'https://github.com/depradar/depradar-cli.git');
-      expect(GitHelper.getRepositoryName({ cwd: repo, env: noCi })).toBe('depradar-cli');
+      git(repo, 'remote', 'add', 'upstream', 'https://github.com/acme/api.git');
+      expect(GitHelper.getRemoteUrl(repo)).toEqual({ url: 'https://github.com/acme/api.git' });
     });
 
-    it('does not guess between several remotes when there is no origin', () => {
-      run(repo, 'remote', 'add', 'upstream', 'https://github.com/depradar/depradar-cli.git');
-      run(repo, 'remote', 'add', 'fork', 'https://github.com/someone/fork.git');
-      expect(GitHelper.getRepositoryName({ cwd: repo, env: noCi })).toBeNull();
+    it('does not guess between several remotes', () => {
+      git(repo, 'remote', 'add', 'upstream', 'https://github.com/acme/api.git');
+      git(repo, 'remote', 'add', 'fork', 'https://github.com/someone/api.git');
+      expect(GitHelper.getRemoteUrl(repo)).toEqual({ url: null, reason: expect.stringContaining('fork, upstream') });
     });
 
-    it('prefers the remote over CI variables', () => {
-      run(repo, 'remote', 'add', 'origin', 'https://github.com/depradar/depradar-cli.git');
-      expect(GitHelper.getRepositoryName({ cwd: repo, env: { GITHUB_REPOSITORY: 'other/name' } })).toBe('depradar-cli');
-    });
-
-    it('returns null with no remote and no CI variables', () => {
-      expect(GitHelper.getRepositoryName({ cwd: repo, env: noCi })).toBeNull();
-    });
-
-    it.each([
-      [{ GITHUB_REPOSITORY: 'depradar/depradar-cli' }],
-      [{ CI_PROJECT_PATH: 'group/subgroup/depradar-cli' }],
-      [{ BITBUCKET_REPO_SLUG: 'depradar-cli' }],
-      [{ BUILD_REPOSITORY_NAME: 'depradar-cli' }],
-      [{ BUILD_REPOSITORY_NAME: 'depradar/depradar-cli' }],
-    ])('falls back to CI variables: %j', (env) => {
-      expect(GitHelper.getRepositoryName({ cwd: repo, env })).toBe('depradar-cli');
-    });
-
-    it('falls back to CI variables outside a git repository', () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-nogit-'));
-      try {
-        expect(GitHelper.getRepositoryName({ cwd: dir, env: { GITHUB_REPOSITORY: 'depradar/depradar-cli' } })).toBe(
-          'depradar-cli',
-        );
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
+    it('explains when there are no remotes', () => {
+      expect(GitHelper.getRemoteUrl(repo)).toEqual({ url: null, reason: 'the Git repository has no remotes' });
     });
   });
 
   describe('getBranchName', () => {
     it('reads the checked-out branch', () => {
-      run(repo, 'checkout', '-q', '-b', 'feature/thing');
-      expect(GitHelper.getBranchName({ cwd: repo, env: noCi })).toBe('feature/thing');
+      git(repo, 'checkout', '-q', '-b', 'feature/thing');
+      expect(GitHelper.getBranchName(repo)).toBe('feature/thing');
     });
 
-    it('reads a branch with no commits yet', () => {
-      const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-empty-'));
+    it('reads a branch with no commits', () => {
+      const empty = makeRepo({ commit: false });
       try {
-        run(empty, 'init', '-q', '-b', 'main');
-        expect(GitHelper.getBranchName({ cwd: empty, env: noCi })).toBe('main');
+        expect(GitHelper.getBranchName(empty)).toBe('main');
       } finally {
-        fs.rmSync(empty, { recursive: true, force: true });
+        remove(empty);
       }
     });
 
-    it('returns null, not "HEAD", when HEAD is detached and there are no CI variables', () => {
-      run(repo, 'checkout', '-q', '--detach');
-      expect(GitHelper.getBranchName({ cwd: repo, env: noCi })).toBeNull();
+    it('returns null, not "HEAD", when HEAD is detached', () => {
+      git(repo, 'checkout', '-q', '--detach');
+      expect(GitHelper.getBranchName(repo)).toBeNull();
     });
+  });
 
-    describe('with a detached HEAD in CI', () => {
-      beforeEach(() => run(repo, 'checkout', '-q', '--detach'));
-
-      it.each([
-        [{ GITHUB_HEAD_REF: 'feature/pr', GITHUB_REF_NAME: '12/merge', GITHUB_REF_TYPE: 'branch' }, 'feature/pr'],
-        [{ GITHUB_HEAD_REF: '', GITHUB_REF_NAME: 'main', GITHUB_REF_TYPE: 'branch' }, 'main'],
-        [{ CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: 'feature/mr', CI_COMMIT_BRANCH: 'main' }, 'feature/mr'],
-        [{ CI_COMMIT_BRANCH: 'main' }, 'main'],
-        [{ BITBUCKET_BRANCH: 'main' }, 'main'],
-        [
-          { SYSTEM_PULLREQUEST_SOURCEBRANCH: 'refs/heads/feature/pr', BUILD_SOURCEBRANCH: 'refs/pull/1/merge' },
-          'feature/pr',
-        ],
-        [{ BUILD_SOURCEBRANCH: 'refs/heads/feature/thing' }, 'feature/thing'],
-      ])('%j', (env, expected) => {
-        expect(GitHelper.getBranchName({ cwd: repo, env })).toBe(expected);
-      });
-
-      it.each([[{ GITHUB_REF_NAME: 'v1.0.0', GITHUB_REF_TYPE: 'tag' }], [{ BUILD_SOURCEBRANCH: 'refs/tags/v1.0.0' }]])(
-        'ignores tag builds: %j',
-        (env) => {
-          expect(GitHelper.getBranchName({ cwd: repo, env })).toBeNull();
-        },
-      );
-    });
+  it('works in a shallow clone', () => {
+    commit(repo, 'two');
+    const parent = tempDir();
+    try {
+      git(parent, 'clone', '-q', '--depth', '1', `file://${repo}`, 'api');
+      const clone = path.join(parent, 'api');
+      expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('true');
+      expect(GitHelper.getRemoteUrl(clone)).toEqual({ url: `file://${repo}` });
+      expect(GitHelper.getBranchName(clone)).toBe('main');
+    } finally {
+      remove(parent);
+    }
   });
 });
