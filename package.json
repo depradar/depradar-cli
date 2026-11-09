@@ -1,6 +1,6 @@
 {
   "name": "depradar",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "description": "Secure, simplified dependency management for developers",
   "homepage": "https://www.depradar.com",
   "license": "Apache-2.0",
@@ -55,7 +55,7 @@
     "dist"
   ],
   "devDependencies": {
-    "@depradar/schema": "^0.2.0",
+    "@depradar/schema": "^0.3.0",
     "@eslint/js": "^10.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.5",
