@@ -63,6 +63,11 @@ export function parseRepositoryPath(remoteUrl: string): string | null {
   return segments.join('/') || null;
 }
 
+/** The URL without any username or password, for messages. CI checkouts often embed a token. */
+export function redactUrl(remoteUrl: string): string {
+  return remoteUrl.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1');
+}
+
 function git(args: string[], cwd: string): string | null {
   try {
     const output = execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

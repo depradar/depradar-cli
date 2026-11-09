@@ -1,4 +1,4 @@
-import GitHelper, { parseRepositoryPath } from '@/libs/gitHelper';
+import GitHelper, { parseRepositoryPath, redactUrl } from '@/libs/gitHelper';
 import { detectCiProvider } from '@/libs/ciProviders';
 
 export interface DetectionOptions {
@@ -28,7 +28,7 @@ function remotePath(cwd: string): { path: string } | { path: null; reason: strin
     return { path: null, reason: remote.reason };
   }
   const path = parseRepositoryPath(remote.url);
-  return path ? { path } : { path: null, reason: `the remote URL ${remote.url} has no repository path` };
+  return path ? { path } : { path: null, reason: `the remote URL ${redactUrl(remote.url)} has no repository path` };
 }
 
 /**

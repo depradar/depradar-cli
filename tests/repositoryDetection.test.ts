@@ -64,6 +64,13 @@ describe('repository detection', () => {
       }
     });
 
+    it('does not include credentials from the remote URL in the reason', () => {
+      git(repo, 'remote', 'add', 'origin', 'https://x-access-token:secret@github.com/');
+      const result = detectRepository({ cwd: repo, env: {} });
+      expect(result).toEqual({ value: null, reason: expect.stringContaining('https://github.com/') });
+      expect(JSON.stringify(result)).not.toContain('secret');
+    });
+
     it('explains a failure', () => {
       expect(detectRepository({ cwd: repo, env: {} })).toEqual({
         value: null,

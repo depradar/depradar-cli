@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import GitHelper, { parseRepositoryPath } from '../src/libs/gitHelper';
+import GitHelper, { parseRepositoryPath, redactUrl } from '../src/libs/gitHelper';
 import { commit, git, makeRepo, remove, tempDir } from './gitRepo';
 
 describe('parseRepositoryPath', () => {
@@ -36,6 +36,17 @@ describe('parseRepositoryPath', () => {
 
   it.each([[''], ['   '], ['https://github.com/'], ['.git']])('returns null for %j', (url) => {
     expect(parseRepositoryPath(url)).toBeNull();
+  });
+});
+
+describe('redactUrl', () => {
+  it.each([
+    ['https://x-access-token:secret@github.com/acme/api.git', 'https://github.com/acme/api.git'],
+    ['https://token@github.com/', 'https://github.com/'],
+    ['https://github.com/acme/api.git', 'https://github.com/acme/api.git'],
+    ['git@github.com:acme/api.git', 'git@github.com:acme/api.git'],
+  ])('%s', (url, expected) => {
+    expect(redactUrl(url)).toBe(expected);
   });
 });
 
