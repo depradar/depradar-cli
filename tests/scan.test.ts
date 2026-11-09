@@ -79,6 +79,18 @@ describe('scan', () => {
     expect(ok).toBe(false);
   });
 
+  it('uses DEPRADAR_API_KEY when no key is passed', async () => {
+    process.env.DEPRADAR_API_KEY = 'env-key';
+    try {
+      const fetchMock = mockFetch({ message: 'ok' });
+
+      expect(await scan({ repository: 'example', branch: 'main' })).toBe(true);
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer env-key');
+    } finally {
+      delete process.env.DEPRADAR_API_KEY;
+    }
+  });
+
   it('fails when there is no API key', async () => {
     const fetchMock = mockFetch({ message: 'ok' });
 

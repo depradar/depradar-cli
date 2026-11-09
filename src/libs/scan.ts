@@ -66,7 +66,9 @@ export async function scan(options: ScanOptions): Promise<boolean> {
       return true;
     }
 
-    return await new ApiHelper(options.apiKey ?? '').uploadScanResults(result);
+    // Read here rather than as a commander default, which --help would print.
+    const apiKey = options.apiKey ?? process.env.DEPRADAR_API_KEY ?? '';
+    return await new ApiHelper(apiKey).uploadScanResults(result);
   } catch (error) {
     Print.log(`Scan failed: ${error instanceof Error ? error.message : error}`, LogLevel.error);
     return false;
