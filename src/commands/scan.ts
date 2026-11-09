@@ -7,6 +7,10 @@ export function scanCommand(): Command {
     .option('-k, --api-key <value>', 'Your team API key (defaults to DEPRADAR_API_KEY)')
     .option('-r, --repository <value>', 'The repository path, such as acme/api (detected when omitted)')
     .option('-b, --branch <value>', 'The branch name (detected when omitted)')
+    .option(
+      '-p, --project <name>',
+      'A project within a monorepo, such as frontend, appended to the repository path (defaults to DEPRADAR_PROJECT)',
+    )
     .option('-d, --dry-run', 'Run the scan without uploading results')
     .action(async (options) => {
       if (!(await scan(options))) {

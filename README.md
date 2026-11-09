@@ -62,6 +62,7 @@ npx depradar scan [options]
 - `-k, --api-key <value>`: Your API key (using environment variable is recommended for security)
 - `-r, --repository <value>`: Repository path, such as `acme/api` (optional, detected when omitted)
 - `-b, --branch <value>`: Branch name (optional, detected when omitted)
+- `-p, --project <name>`: Project within a monorepo, such as `frontend`, appended to the repository path (optional)
 - `-d, --dry-run`: Run scan without uploading results
 - `-v, --version`: Show version information
 - `--verbose`: Enable verbose logging
@@ -72,6 +73,7 @@ npx depradar scan [options]
 - `DEPRADAR_API_URL`: Where to upload results. Defaults to `https://api.depradar.com`
 - `DEPRADAR_REPOSITORY`: Repository path, used instead of detecting it. `--repository` takes precedence
 - `DEPRADAR_BRANCH`: Branch name, used instead of detecting it. `--branch` takes precedence
+- `DEPRADAR_PROJECT`: Project within a monorepo. `--project` takes precedence
 
 ### Repository and Branch Detection
 
@@ -92,6 +94,21 @@ The scan fails, rather than guessing, when:
 
 Pass `--repository` and `--branch`, or set `DEPRADAR_REPOSITORY` and `DEPRADAR_BRANCH`, in those cases or on a CI
 system not listed above. `--dry-run` prints what was detected without uploading.
+
+#### Monorepos
+
+When a repository has several lock files, scan each from its own directory and name the project with `--project` or
+`DEPRADAR_PROJECT`. The project is appended to the repository path, whether that was passed in or detected, so each
+project shows up as its own repository:
+
+```bash
+# In a clone of acme/shop
+(cd packages/frontend && npx depradar scan --project frontend)  # reported as acme/shop/frontend
+(cd packages/api && npx depradar scan --project api)            # reported as acme/shop/api
+```
+
+Nested names such as `apps/web` are allowed. An empty name, or one with leading, trailing or repeated slashes, fails
+the scan, so a CI variable that expands to nothing doesn't upload a project's results under the bare repository.
 
 ### CI/CD Integration
 
