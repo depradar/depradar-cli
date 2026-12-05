@@ -152,12 +152,12 @@ This project is licensed under the [Apache License 2.0](LICENSE). The `@depradar
 
 ## Trademarks
 
-DepRadar and the DepRadar logo are trademarks of DDOYD Ltd. The licenses above do not grant permission to use them,
+DepRadar and the DepRadar logo are trademarks of Engarto Ltd. The licenses above do not grant permission to use them,
 except as needed to describe where the software comes from.
 
 ---
 
 <div align="center">
-  <p>© 2025–2026 DDOYD Ltd</p>
+  <p>© 2025–2026 Engarto Ltd</p>
   <p>Made with ❤️ for the open source community</p>
 </div>
