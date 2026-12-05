@@ -9,9 +9,10 @@ export const ROOT_COMPONENT_ID = '';
 
 export const dependencyNodeSchema = z.object({
   /**
-   * Identifies the node within one snapshot; relationships reference it.
-   * The server currently resolves relationships by `${name}@${version}`, so
-   * ids must use that form.
+   * Identifies the node within one upload; relationships reference it. Any
+   * string unique within the upload works. The server stores one node per
+   * package version, so ids that resolve to the same name and version are
+   * merged.
    */
   id: z.string().min(1),
   name: z.string().min(1),
