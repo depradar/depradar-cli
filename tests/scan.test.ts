@@ -12,9 +12,11 @@ function mockFetch(body: unknown, init: ResponseInit = { status: 200 }) {
 
 describe('scan', () => {
   const originalCwd = process.cwd();
+  const originalProject = process.env.DEPRADAR_PROJECT;
   let error: jest.SpyInstance;
 
   beforeEach(() => {
+    delete process.env.DEPRADAR_PROJECT;
     process.chdir(fixture);
     jest.spyOn(console, 'info').mockImplementation(() => {});
     jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -24,6 +26,11 @@ describe('scan', () => {
   afterEach(() => {
     process.chdir(originalCwd);
     jest.restoreAllMocks();
+    if (originalProject === undefined) {
+      delete process.env.DEPRADAR_PROJECT;
+    } else {
+      process.env.DEPRADAR_PROJECT = originalProject;
+    }
   });
 
   it('fails when the repository name cannot be detected', async () => {
@@ -129,15 +136,11 @@ describe('scan', () => {
   });
 
   describe('project', () => {
-    afterEach(() => {
-      delete process.env.DEPRADAR_PROJECT;
-    });
-
     it('appends the project to the repository passed in', async () => {
       const fetchMock = mockFetch({ message: 'ok' });
 
       expect(await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main', project: ' frontend ' })).toBe(true);
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api/frontend' });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api:frontend' });
     });
 
     it('appends the project to the detected repository', async () => {
@@ -145,14 +148,14 @@ describe('scan', () => {
       const fetchMock = mockFetch({ message: 'ok' });
 
       expect(await scan({ apiKey: 'key', branch: 'main', project: 'frontend' })).toBe(true);
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api/frontend' });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api:frontend' });
     });
 
     it('allows nested project names', async () => {
       const fetchMock = mockFetch({ message: 'ok' });
 
       expect(await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main', project: 'apps/web' })).toBe(true);
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api/apps/web' });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api:apps/web' });
     });
 
     it('uses DEPRADAR_PROJECT when no project is passed', async () => {
@@ -160,7 +163,7 @@ describe('scan', () => {
       const fetchMock = mockFetch({ message: 'ok' });
 
       expect(await scan({ apiKey: 'key', repository: 'acme/mono', branch: 'main' })).toBe(true);
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/mono/api' });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/mono:api' });
     });
 
     it('prefers --project over DEPRADAR_PROJECT', async () => {
@@ -168,7 +171,7 @@ describe('scan', () => {
       const fetchMock = mockFetch({ message: 'ok' });
 
       expect(await scan({ apiKey: 'key', repository: 'acme/mono', branch: 'main', project: 'frontend' })).toBe(true);
-      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/mono/frontend' });
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/mono:frontend' });
     });
 
     it('does not change the branch', async () => {
@@ -183,7 +186,7 @@ describe('scan', () => {
       mockFetch({ message: 'ok' });
 
       expect(await scan({ repository: 'acme/api', branch: 'main', project: 'frontend', dryRun: true })).toBe(true);
-      expect(console.info).toHaveBeenCalledWith('Dry run: results for acme/api/frontend (main) will not be uploaded');
+      expect(console.info).toHaveBeenCalledWith('Dry run: results for acme/api:frontend (main) will not be uploaded');
     });
 
     it.each([
@@ -193,6 +196,9 @@ describe('scan', () => {
       ['a trailing slash', 'frontend/'],
       ['an empty segment', 'apps//web'],
       ['a dot segment', 'apps/../web'],
+      ['whitespace in a segment', 'apps/ web'],
+      ['a backslash', 'apps\\web'],
+      ['a colon', 'apps:web'],
     ])('rejects %s', async (_, project) => {
       const fetchMock = mockFetch({ message: 'ok' });
 
@@ -205,12 +211,20 @@ describe('scan', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('rejects an empty DEPRADAR_PROJECT', async () => {
+    it('ignores an empty DEPRADAR_PROJECT', async () => {
       process.env.DEPRADAR_PROJECT = ' ';
       const fetchMock = mockFetch({ message: 'ok' });
 
+      expect(await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main' })).toBe(true);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ repository: 'acme/api' });
+    });
+
+    it('rejects an invalid DEPRADAR_PROJECT', async () => {
+      process.env.DEPRADAR_PROJECT = 'apps//web';
+      const fetchMock = mockFetch({ message: 'ok' });
+
       expect(await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main' })).toBe(false);
-      expect(error).toHaveBeenCalledWith(expect.stringContaining('Invalid project name "" from DEPRADAR_PROJECT'));
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('Invalid project name "apps//web" from DEPRADAR_PROJECT'));
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });

@@ -36,21 +36,24 @@ function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect
 
 /**
  * The project within a monorepo, from --project or DEPRADAR_PROJECT, or undefined when neither is set. Nested names
- * such as `apps/web` are allowed. Throws for names that would give an odd repository path, including an empty one,
- * so a CI variable that expands to nothing doesn't silently upload under the bare repository.
+ * such as `apps/web` are allowed. An empty DEPRADAR_PROJECT counts as unset, like the other DEPRADAR_ variables, but an
+ * empty --project throws, as do names that would give an odd repository path.
  */
 function resolveProject(given: string | undefined): string | undefined {
   const [value, source] =
-    given !== undefined ? [given, '--project'] : [process.env.DEPRADAR_PROJECT, 'DEPRADAR_PROJECT'];
+    given !== undefined
+      ? [given, '--project']
+      : [process.env.DEPRADAR_PROJECT?.trim() || undefined, 'DEPRADAR_PROJECT'];
   if (value === undefined) {
     return undefined;
   }
 
   const project = value.trim();
   const segments = project.split('/');
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+  if (segments.some((segment) => !/^[^\s\\:]+$/.test(segment) || segment === '.' || segment === '..')) {
     throw new Error(
-      `Invalid project name "${project}" from ${source}. Use a name such as frontend or apps/web, without leading or trailing slashes.`,
+      `Invalid project name "${project}" from ${source}. Use a name such as frontend or apps/web, without leading, ` +
+        'trailing or repeated slashes, . or .. segments, whitespace, backslashes or colons.',
     );
   }
   Print.log(`Using project ${project} from ${source}`, LogLevel.verbose);
@@ -78,7 +81,8 @@ export async function scan(options: ScanOptions): Promise<boolean> {
     if (!baseRepository || !branch) {
       return false;
     }
-    const repository = project ? `${baseRepository}/${project}` : baseRepository;
+    // A colon can't appear in a Git host path, so the result can't match a real repository such as a GitLab subgroup.
+    const repository = project ? `${baseRepository}:${project}` : baseRepository;
 
     const result: ScanBody = {
       repository,

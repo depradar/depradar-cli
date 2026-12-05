@@ -9,7 +9,7 @@ export function scanCommand(): Command {
     .option('-b, --branch <value>', 'The branch name (detected when omitted)')
     .option(
       '-p, --project <name>',
-      'A project within a monorepo, such as frontend, appended to the repository path (defaults to DEPRADAR_PROJECT)',
+      'A project within a monorepo, such as frontend, appended to the repository path after a colon (defaults to DEPRADAR_PROJECT)',
     )
     .option('-d, --dry-run', 'Run the scan without uploading results')
     .action(async (options) => {
