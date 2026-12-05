@@ -9,6 +9,7 @@ export interface ScanOptions {
   apiKey?: string;
   repository?: string;
   branch?: string;
+  project?: string;
   dryRun?: boolean;
 }
 
@@ -34,11 +35,38 @@ function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect
 }
 
 /**
+ * The project within a monorepo, from --project or DEPRADAR_PROJECT, or undefined when neither is set. Nested names
+ * such as `apps/web` are allowed. An empty DEPRADAR_PROJECT counts as unset, like the other DEPRADAR_ variables, but an
+ * empty --project throws, as do names that would give an odd repository path.
+ */
+function resolveProject(given: string | undefined): string | undefined {
+  const [value, source] =
+    given !== undefined
+      ? [given, '--project']
+      : [process.env.DEPRADAR_PROJECT?.trim() || undefined, 'DEPRADAR_PROJECT'];
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const project = value.trim();
+  const segments = project.split('/');
+  if (segments.some((segment) => !/^[^\s\\:]+$/.test(segment) || segment === '.' || segment === '..')) {
+    throw new Error(
+      `Invalid project name "${project}" from ${source}. Use a name such as frontend or apps/web, without leading, ` +
+        'trailing or repeated slashes, . or .. segments, whitespace, backslashes or colons.',
+    );
+  }
+  Print.log(`Using project ${project} from ${source}`, LogLevel.verbose);
+  return project;
+}
+
+/**
  * Scans the project in the working directory and uploads the results.
  * @returns false if the scan or upload failed. A rate-limited upload counts as success.
  */
 export async function scan(options: ScanOptions): Promise<boolean> {
   try {
+    const project = resolveProject(options.project);
     const lockFile = new LockFile();
 
     if (!lockFile.dependencyGraph) {
@@ -48,11 +76,13 @@ export async function scan(options: ScanOptions): Promise<boolean> {
     Print.log('Found dependencies:', LogLevel.info);
     Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
 
-    const repository = resolve('repository', options.repository, detectRepository);
+    const baseRepository = resolve('repository', options.repository, detectRepository);
     const branch = resolve('branch', options.branch, detectBranch);
-    if (!repository || !branch) {
+    if (!baseRepository || !branch) {
       return false;
     }
+    // A colon can't appear in a Git host path, so the result can't match a real repository such as a GitLab subgroup.
+    const repository = project ? `${baseRepository}:${project}` : baseRepository;
 
     const result: ScanBody = {
       repository,
