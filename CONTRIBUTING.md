@@ -3,14 +3,15 @@
 Thanks for helping to improve DepRadar. This guide covers how to set up the project, what a pull request needs, and
 the Developer Certificate of Origin (DCO) sign-off that every commit must carry.
 
+Everyone taking part in the project is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Reporting bugs and requesting features
 
-Open an issue at [github.com/depradar/depradar-cli/issues](https://github.com/depradar/depradar-cli/issues). For a
-bug, include the CLI version (`depradar --version`), your Node.js version and operating system, which lockfile you
-use, the command you ran, and what you expected to happen.
+Open an issue at [github.com/depradar/depradar-cli/issues](https://github.com/depradar/depradar-cli/issues) and pick
+the bug report or feature request form.
 
-**Don't report security vulnerabilities in public issues.** Email
-[security@depradar.com](mailto:security@depradar.com) instead.
+**Don't report security vulnerabilities in public issues.** See the [security policy](SECURITY.md) for how to report
+them privately.
 
 For anything larger than a small fix, open an issue first so we can agree on the approach before you spend time on
 it.
