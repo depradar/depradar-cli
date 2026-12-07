@@ -1,36 +1,37 @@
 import path from 'path';
-import { scan } from '../src/libs/scan';
+import { scan, shouldFailOnError } from '../src/libs/scan';
 import * as detection from '../src/libs/repositoryDetection';
+import { snapshotCreateRequestSchema } from '@depradar/schema';
 
 const fixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
 
 function mockFetch(body: unknown, init: ResponseInit = { status: 200 }) {
-  const fetchMock = jest.fn().mockResolvedValue(new Response(JSON.stringify(body), init));
+  const fetchMock = jest.fn().mockImplementation(async () => new Response(JSON.stringify(body), init));
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
 
 describe('scan', () => {
   const originalCwd = process.cwd();
-  const originalProject = process.env.DEPRADAR_PROJECT;
+  const originalEnv = { ...process.env };
+  let info: jest.SpyInstance;
+  let warn: jest.SpyInstance;
   let error: jest.SpyInstance;
 
   beforeEach(() => {
     delete process.env.DEPRADAR_PROJECT;
+    delete process.env.DEPRADAR_FAIL_ON_ERROR;
+    delete process.env.GITHUB_ACTIONS;
     process.chdir(fixture);
-    jest.spyOn(console, 'info').mockImplementation(() => {});
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     error = jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     process.chdir(originalCwd);
     jest.restoreAllMocks();
-    if (originalProject === undefined) {
-      delete process.env.DEPRADAR_PROJECT;
-    } else {
-      process.env.DEPRADAR_PROJECT = originalProject;
-    }
+    process.env = { ...originalEnv };
   });
 
   it('fails when the repository name cannot be detected', async () => {
@@ -40,6 +41,22 @@ describe('scan', () => {
     const fetchMock = mockFetch({ message: 'ok' });
 
     const ok = await scan({ apiKey: 'key', branch: 'main' });
+
+    expect(ok).toBe(false);
+    expect(warn).toHaveBeenCalledWith(
+      'Could not detect the repository name: the Git repository has no remotes. Pass it with --repository or set DEPRADAR_REPOSITORY.',
+    );
+    expect(error).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports an undetected repository as an error with failOnError', async () => {
+    jest
+      .spyOn(detection, 'detectRepository')
+      .mockReturnValue({ value: null, reason: 'the Git repository has no remotes' });
+    const fetchMock = mockFetch({ message: 'ok' });
+
+    const ok = await scan({ apiKey: 'key', branch: 'main', failOnError: true });
 
     expect(ok).toBe(false);
     expect(error).toHaveBeenCalledWith(
@@ -53,6 +70,19 @@ describe('scan', () => {
     const fetchMock = mockFetch({ message: 'ok' });
 
     const ok = await scan({ apiKey: 'key', repository: 'example' });
+
+    expect(ok).toBe(false);
+    expect(warn).toHaveBeenCalledWith(
+      'Could not detect the branch name: HEAD is detached. Pass it with --branch or set DEPRADAR_BRANCH.',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports an undetected branch as an error with failOnError', async () => {
+    jest.spyOn(detection, 'detectBranch').mockReturnValue({ value: null, reason: 'HEAD is detached' });
+    const fetchMock = mockFetch({ message: 'ok' });
+
+    const ok = await scan({ apiKey: 'key', repository: 'example', failOnError: true });
 
     expect(ok).toBe(false);
     expect(error).toHaveBeenCalledWith(
@@ -84,6 +114,19 @@ describe('scan', () => {
     const ok = await scan({ apiKey: 'key', repository: 'example', branch: 'main' });
 
     expect(ok).toBe(false);
+    expect(warn).toHaveBeenCalledWith('API key not recognised: check the DEPRADAR_API_KEY secret');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the build continues'));
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('reports a rejected upload as an error with failOnError', async () => {
+    mockFetch({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 });
+
+    const ok = await scan({ apiKey: 'key', repository: 'example', branch: 'main', failOnError: true });
+
+    expect(ok).toBe(false);
+    expect(error).toHaveBeenCalledWith('API key not recognised: check the DEPRADAR_API_KEY secret');
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('the build continues'));
   });
 
   it('uses DEPRADAR_API_KEY when no key is passed', async () => {
@@ -104,6 +147,7 @@ describe('scan', () => {
     const ok = await scan({ apiKey: '', repository: 'example', branch: 'main' });
 
     expect(ok).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^No API key provided: set the DEPRADAR_API_KEY/));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -132,6 +176,33 @@ describe('scan', () => {
 
     expect(ok).toBe(true);
     expect(console.info).toHaveBeenCalledWith('Dry run: results for example (main) will not be uploaded');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('prints the request body in dry-run mode', async () => {
+    mockFetch({ message: 'ok' });
+
+    expect(await scan({ repository: 'example', branch: 'main', dryRun: true })).toBe(true);
+
+    const printed = info.mock.calls.map(([message]) => message as string).find((message) => message.startsWith('{'));
+    expect(printed).toBeDefined();
+    expect(printed).toContain('\n  "repository": "example"');
+    const body = snapshotCreateRequestSchema.parse(JSON.parse(printed!));
+    expect(body).toMatchObject({ repository: 'example', branch: 'main', ecosystem: 'npm' });
+    expect(body.graph.components.length).toBeGreaterThan(0);
+  });
+
+  it('reports a dry-run body that fails validation', async () => {
+    const safeParse = snapshotCreateRequestSchema.safeParse.bind(snapshotCreateRequestSchema);
+    jest
+      .spyOn(snapshotCreateRequestSchema, 'safeParse')
+      .mockImplementation((body) => safeParse({ ...(body as object), unexpected: true }));
+    const fetchMock = mockFetch({ message: 'ok' });
+
+    expect(await scan({ repository: 'example', branch: 'main', dryRun: true })).toBe(false);
+
+    expect(warn).toHaveBeenCalledWith('Scan results failed validation and were not uploaded');
+    expect(info).not.toHaveBeenCalledWith(expect.stringContaining('Dry run'));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -205,7 +276,7 @@ describe('scan', () => {
       const ok = await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main', project });
 
       expect(ok).toBe(false);
-      expect(error).toHaveBeenCalledWith(
+      expect(warn).toHaveBeenCalledWith(
         expect.stringContaining(`Invalid project name "${project.trim()}" from --project`),
       );
       expect(fetchMock).not.toHaveBeenCalled();
@@ -224,7 +295,25 @@ describe('scan', () => {
       const fetchMock = mockFetch({ message: 'ok' });
 
       expect(await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main' })).toBe(false);
-      expect(error).toHaveBeenCalledWith(expect.stringContaining('Invalid project name "apps//web" from DEPRADAR_PROJECT'));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Invalid project name "apps//web" from DEPRADAR_PROJECT'),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('reports an invalid project as an error with failOnError', async () => {
+      const fetchMock = mockFetch({ message: 'ok' });
+
+      const ok = await scan({
+        apiKey: 'key',
+        repository: 'acme/api',
+        branch: 'main',
+        project: 'apps//web',
+        failOnError: true,
+      });
+
+      expect(ok).toBe(false);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('Invalid project name "apps//web" from --project'));
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
@@ -235,5 +324,77 @@ describe('scan', () => {
     const ok = await scan({ apiKey: 'key', repository: 'example', branch: 'main' });
 
     expect(ok).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Scan failed: No lock file found/));
+  });
+
+  it('reports a missing lock file as an error with failOnError', async () => {
+    process.chdir(__dirname);
+
+    const ok = await scan({ apiKey: 'key', repository: 'example', branch: 'main', failOnError: true });
+
+    expect(ok).toBe(false);
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/^Scan failed: No lock file found/));
+  });
+
+  it('writes a GitHub warning annotation on GitHub Actions', async () => {
+    process.env.GITHUB_ACTIONS = 'true';
+    const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mockFetch({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 });
+
+    expect(await scan({ apiKey: 'key', repository: 'example', branch: 'main' })).toBe(false);
+
+    expect(stdout).toHaveBeenCalledWith(
+      '::warning title=DepRadar::API key not recognised: check the DEPRADAR_API_KEY secret\n',
+    );
+  });
+
+  it('writes a GitHub error annotation on GitHub Actions with failOnError', async () => {
+    process.env.GITHUB_ACTIONS = 'true';
+    const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mockFetch({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 });
+
+    expect(await scan({ apiKey: 'key', repository: 'example', branch: 'main', failOnError: true })).toBe(false);
+
+    expect(stdout).toHaveBeenCalledWith(
+      '::error title=DepRadar::API key not recognised: check the DEPRADAR_API_KEY secret\n',
+    );
+  });
+
+  it('writes no annotation outside GitHub Actions', async () => {
+    const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mockFetch({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 });
+
+    await scan({ apiKey: 'key', repository: 'example', branch: 'main' });
+
+    expect(stdout).not.toHaveBeenCalledWith(expect.stringContaining('::'));
+  });
+});
+
+describe('shouldFailOnError', () => {
+  const original = process.env.DEPRADAR_FAIL_ON_ERROR;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.DEPRADAR_FAIL_ON_ERROR;
+    else process.env.DEPRADAR_FAIL_ON_ERROR = original;
+  });
+
+  it('is off by default', () => {
+    delete process.env.DEPRADAR_FAIL_ON_ERROR;
+    expect(shouldFailOnError({})).toBe(false);
+  });
+
+  it('is on with --fail-on-error', () => {
+    delete process.env.DEPRADAR_FAIL_ON_ERROR;
+    expect(shouldFailOnError({ failOnError: true })).toBe(true);
+  });
+
+  it.each(['true', 'TRUE', '1', ' true '])('is on when DEPRADAR_FAIL_ON_ERROR is %p', (value) => {
+    process.env.DEPRADAR_FAIL_ON_ERROR = value;
+    expect(shouldFailOnError({})).toBe(true);
+  });
+
+  it.each(['', 'false', '0', 'yes'])('is off when DEPRADAR_FAIL_ON_ERROR is %p', (value) => {
+    process.env.DEPRADAR_FAIL_ON_ERROR = value;
+    expect(shouldFailOnError({})).toBe(false);
   });
 });
