@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { ComponentType } from '@depradar/schema';
 import LockFile from '@/libs/lockFile';
 import { LockFileType } from '@/libs/lockFile/enums';
 import { LogLevel, Print } from '@/utils/print';
@@ -30,7 +31,7 @@ describe('LockFile', () => {
   it('parses the lockfile in the project directory, reading manifests from there', () => {
     const lockFile = new LockFile(path.join(FIXTURES_DIR, 'workspaces/yarn@1.22.22'));
     expect(lockFile.lockFileType).toBe(LockFileType.YarnLock);
-    expect(lockFile.dependencyGraph.components).toHaveLength(6);
+    expect(lockFile.dependencyGraph.components.filter((c) => c.type === ComponentType.Package)).toHaveLength(6);
   });
 
   it('prefers npm-shrinkwrap.json over package-lock.json, as npm does, without a warning', () => {

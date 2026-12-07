@@ -111,6 +111,20 @@ Nested names such as `apps/web` are allowed. An empty `--project` fails the scan
 or repeated slashes, `.` or `..` segments, whitespace, backslashes or colons. An empty `DEPRADAR_PROJECT` is ignored,
 like the other `DEPRADAR_` variables, so the scan uploads under the bare repository.
 
+#### Runtime Detection
+
+The scan also reports the major Node.js version the project targets, shown under Runtimes & engines in the dashboard.
+It comes from the first of these in the scanned directory that names a version:
+
+1. `.nvmrc`
+2. `.node-version`
+3. `engines.node` in `package.json`
+
+A project below the root of its Git repository, as in a monorepo, falls back to the same files at the repository root.
+Versions such as `18.17.0`, `v18`, `lts/hydrogen` and `18.x` are reported as `18`, and a range such as `^18.12 || >=20`
+as the lowest major it allows. Values that name no version, such as `node`, `lts/*` or `system`, are skipped. If no
+version is found, none is reported. `--verbose` shows where the version came from.
+
 ### CI/CD Integration
 
 For CI/CD environments, simply set the API key as a secure environment variable:
