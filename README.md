@@ -156,7 +156,8 @@ unnoticed. If you would rather have failures stop the build, pass `--fail-on-err
 `DEPRADAR_FAIL_ON_ERROR=true`: every failure above then exits 1, and on GitHub Actions is annotated as an `::error`.
 
 To check what would be sent without uploading, run `npx depradar scan --dry-run`. It prints the request body as JSON,
-checked against the upload schema, and needs no API key.
+checked against the upload schema, and needs no API key. Besides the repository, branch and dependency graph, the body
+names the package manager (npm, pnpm, Yarn or Bun), taken from the lockfile.
 
 For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://www.depradar.com/docs/ci-cd).
 

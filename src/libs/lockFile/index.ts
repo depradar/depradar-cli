@@ -1,14 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 import { LogLevel, Print } from '../../utils/print';
-import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY } from './constants';
+import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
 import { detectNodeRuntime, NodeRuntime, withNodeRuntime } from './runtime';
-import { DependencyGraph } from '@depradar/schema';
+import { DependencyGraph, PackageManager } from '@depradar/schema';
 
 export default class LockFile {
   public readonly lockFileType: LockFileType;
+  public readonly packageManager: PackageManager;
   public readonly dependencyGraph: DependencyGraph;
 
   /**
@@ -19,6 +20,7 @@ export default class LockFile {
     const lockFileType = this.findLockFile();
     const content = fs.readFileSync(path.join(projectDir, lockFileType), 'utf8');
     this.lockFileType = lockFileType;
+    this.packageManager = PACKAGE_MANAGER_BY_LOCK_FILE[lockFileType];
     const graph = this.parseLockFile(lockFileType, content);
     const runtime = this.detectRuntime();
     this.dependencyGraph = runtime ? withNodeRuntime(graph, runtime) : graph;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ComponentType, Ecosystem, RelationshipType } from './enums';
+import { ComponentType, Ecosystem, PackageManager, RelationshipType } from './enums';
 
 /**
  * `from` value marking an edge from the scanned project itself. Edges from the
@@ -47,6 +47,12 @@ export const snapshotCreateRequestSchema = z
     repository: z.string().min(1),
     branch: z.string().min(1),
     ecosystem: z.enum(Ecosystem),
+    /**
+     * The package manager the repository uses, from its lockfile. Lets the app show overrides in the form that
+     * package manager reads (`overrides`, `pnpm.overrides` or `resolutions`). Optional because CLI versions released
+     * before this field was added don't send it.
+     */
+    packageManager: z.enum(PackageManager).optional(),
     cliVersion: z.string().min(1).max(64),
     graph: dependencyGraphSchema,
   })

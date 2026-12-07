@@ -122,6 +122,7 @@ async function run(options: ScanOptions, failOnError: boolean): Promise<boolean>
       repository,
       branch,
       ecosystem: Ecosystem.NPM,
+      packageManager: lockFile.packageManager,
       graph: lockFile.dependencyGraph,
     };
 

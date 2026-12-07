@@ -1,7 +1,10 @@
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { scan, shouldFailOnError } from '../src/libs/scan';
 import * as detection from '../src/libs/repositoryDetection';
-import { snapshotCreateRequestSchema } from '@depradar/schema';
+import { PackageManager, snapshotCreateRequestSchema } from '@depradar/schema';
+import { loadFixtures } from './lockFile/fixtures';
 
 const fixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
 
@@ -190,6 +193,48 @@ describe('scan', () => {
     const body = snapshotCreateRequestSchema.parse(JSON.parse(printed!));
     expect(body).toMatchObject({ repository: 'example', branch: 'main', ecosystem: 'npm' });
     expect(body.graph.components.length).toBeGreaterThan(0);
+  });
+
+  /** The request body a dry run prints, parsed. */
+  function printedBody() {
+    const printed = info.mock.calls.map(([message]) => message as string).find((message) => message.startsWith('{'));
+    return snapshotCreateRequestSchema.parse(JSON.parse(printed!));
+  }
+
+  describe('packageManager', () => {
+    it.each(loadFixtures('basic').map((f) => [f.label, f] as const))(
+      'names the package manager for %s',
+      async (_label, lockFileFixture) => {
+        process.chdir(lockFileFixture.dir);
+        mockFetch({ message: 'ok' });
+
+        expect(await scan({ repository: 'example', branch: 'main', dryRun: true })).toBe(true);
+        expect(printedBody().packageManager).toBe(lockFileFixture.manager);
+      },
+    );
+
+    it('names npm for npm-shrinkwrap.json', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
+      fs.copyFileSync(path.join(fixture, 'package.json'), path.join(dir, 'package.json'));
+      fs.copyFileSync(path.join(fixture, 'package-lock.json'), path.join(dir, 'npm-shrinkwrap.json'));
+      process.chdir(dir);
+      mockFetch({ message: 'ok' });
+
+      try {
+        expect(await scan({ repository: 'example', branch: 'main', dryRun: true })).toBe(true);
+        expect(printedBody().packageManager).toBe(PackageManager.Npm);
+      } finally {
+        process.chdir(originalCwd);
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('is sent in the upload', async () => {
+      const fetchMock = mockFetch({ message: 'ok' });
+
+      expect(await scan({ apiKey: 'key', repository: 'example', branch: 'main' })).toBe(true);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ packageManager: 'npm' });
+    });
   });
 
   it('reports a dry-run body that fails validation', async () => {
