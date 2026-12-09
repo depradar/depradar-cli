@@ -1,9 +1,10 @@
 import { LogLevel, Print } from '@/utils/print';
 import LockFile from '@/libs/lockFile';
-import ApiHelper, { ScanBody } from '@/libs/apiClient';
+import ApiHelper, { buildRequestBody, ScanBody } from '@/libs/apiClient';
 import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
 import { Ecosystem } from '@depradar/schema';
 import { buildTreeFromGraph } from '@/utils/treeBuilder';
+import { reportFailure, ScanError } from '@/utils/failure';
 
 export interface ScanOptions {
   apiKey?: string;
@@ -11,6 +12,16 @@ export interface ScanOptions {
   branch?: string;
   project?: string;
   dryRun?: boolean;
+  failOnError?: boolean;
+}
+
+/** Whether a failed scan should fail the build, from --fail-on-error or DEPRADAR_FAIL_ON_ERROR (`true` or `1`). */
+export function shouldFailOnError(options: Pick<ScanOptions, 'failOnError'>): boolean {
+  if (options.failOnError) {
+    return true;
+  }
+  const value = process.env.DEPRADAR_FAIL_ON_ERROR?.trim().toLowerCase();
+  return value === 'true' || value === '1';
 }
 
 const OVERRIDES = {
@@ -18,8 +29,8 @@ const OVERRIDES = {
   branch: '--branch or set DEPRADAR_BRANCH',
 };
 
-/** The value passed on the command line, or the detected one. Logs why when neither is available. */
-function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect: () => Detection): string | null {
+/** The value passed on the command line, or the detected one. A ScanError says why when neither is available. */
+function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect: () => Detection): string | ScanError {
   if (given?.trim()) {
     return given.trim();
   }
@@ -30,8 +41,7 @@ function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect
     return detected.value;
   }
 
-  Print.log(`Could not detect the ${kind} name: ${detected.reason}. Pass it with ${OVERRIDES[kind]}.`, LogLevel.error);
-  return null;
+  return new ScanError(`Could not detect the ${kind} name: ${detected.reason}. Pass it with ${OVERRIDES[kind]}.`);
 }
 
 /**
@@ -61,10 +71,24 @@ function resolveProject(given: string | undefined): string | undefined {
 }
 
 /**
- * Scans the project in the working directory and uploads the results.
- * @returns false if the scan or upload failed. A rate-limited upload counts as success.
+ * Scans the project in the working directory and uploads the results. Failures are reported as warnings, or as
+ * errors with --fail-on-error.
+ * @returns whether the scan and upload succeeded (a rate-limited upload counts as success), and the process exit
+ * code: 1 only when it failed and --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
  */
-export async function scan(options: ScanOptions): Promise<boolean> {
+export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCode: number }> {
+  const failOnError = shouldFailOnError(options);
+  const ok = await run(options, failOnError);
+  if (!ok && !failOnError) {
+    Print.log(
+      'Scan results were not uploaded; the build continues. Pass --fail-on-error or set DEPRADAR_FAIL_ON_ERROR=true to fail it instead.',
+      LogLevel.warn,
+    );
+  }
+  return { ok, exitCode: !ok && failOnError ? 1 : 0 };
+}
+
+async function run(options: ScanOptions, failOnError: boolean): Promise<boolean> {
   try {
     const project = resolveProject(options.project);
     const lockFile = new LockFile();
@@ -76,9 +100,13 @@ export async function scan(options: ScanOptions): Promise<boolean> {
     Print.log('Found dependencies:', LogLevel.info);
     Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
 
+    // Both are resolved before failing, so a run that detects neither reports both.
     const baseRepository = resolve('repository', options.repository, detectRepository);
     const branch = resolve('branch', options.branch, detectBranch);
-    if (!baseRepository || !branch) {
+    if (typeof baseRepository !== 'string' || typeof branch !== 'string') {
+      for (const value of [baseRepository, branch]) {
+        if (value instanceof ScanError) reportFailure(value.message, failOnError);
+      }
       return false;
     }
     // A colon can't appear in a Git host path, so the result can't match a real repository such as a GitLab subgroup.
@@ -88,19 +116,27 @@ export async function scan(options: ScanOptions): Promise<boolean> {
       repository,
       branch,
       ecosystem: Ecosystem.NPM,
+      packageManager: lockFile.packageManager,
       graph: lockFile.dependencyGraph,
     };
 
     if (options.dryRun) {
+      const body = buildRequestBody(result);
       Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
+      Print.log(body, LogLevel.info);
       return true;
     }
 
     // Read here rather than as a commander default, which --help would print.
     const apiKey = options.apiKey ?? process.env.DEPRADAR_API_KEY ?? '';
-    return await new ApiHelper(apiKey).uploadScanResults(result);
+    await new ApiHelper(apiKey).uploadScanResults(result);
+    return true;
   } catch (error) {
-    Print.log(`Scan failed: ${error instanceof Error ? error.message : error}`, LogLevel.error);
+    if (error instanceof ScanError) {
+      reportFailure(error.message, failOnError, error.details);
+    } else {
+      reportFailure(`Scan failed: ${error instanceof Error ? error.message : error}`, failOnError);
+    }
     return false;
   }
 }

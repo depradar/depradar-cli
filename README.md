@@ -63,7 +63,9 @@ npx depradar scan [options]
 - `-r, --repository <value>`: Repository path, such as `acme/api` (optional, detected when omitted)
 - `-b, --branch <value>`: Branch name (optional, detected when omitted)
 - `-p, --project <name>`: Project within a monorepo, such as `frontend`, appended to the repository path after a colon (optional)
-- `-d, --dry-run`: Run scan without uploading results
+- `-d, --dry-run`: Run the scan and print the request body without uploading it. Needs no API key
+- `--fail-on-error`: Exit with code 1 when the scan or upload fails, instead of warning and exiting 0 (see
+  [CI/CD Integration](#cicd-integration))
 - `-v, --version`: Show version information
 - `--verbose`: Enable verbose logging
 
@@ -74,6 +76,8 @@ npx depradar scan [options]
 - `DEPRADAR_REPOSITORY`: Repository path, used instead of detecting it. `--repository` takes precedence
 - `DEPRADAR_BRANCH`: Branch name, used instead of detecting it. `--branch` takes precedence
 - `DEPRADAR_PROJECT`: Project within a monorepo. Ignored when empty. `--project` takes precedence
+- `DEPRADAR_FAIL_ON_ERROR`: Set to `true` or `1` to exit with code 1 when the scan or upload fails, like
+  `--fail-on-error`
 
 ### Repository and Branch Detection
 
@@ -86,14 +90,14 @@ checked-out branch. CI checkouts usually have a detached HEAD, so there the bran
 variables. Supported providers are GitHub Actions, GitLab CI, Bitbucket Pipelines, Azure Pipelines, CircleCI,
 Jenkins, Buildkite, Travis CI and AWS CodeBuild. For pull and merge requests, the source branch is used.
 
-The scan fails, rather than guessing, when:
+The scan stops, rather than guessing, when:
 
 - the CI variables describe a different repository from the one checked out (for example, a workflow that checks
   out another repository and scans it), as the branch variables would be wrong
 - it is a tag build, which has no branch
 
 Pass `--repository` and `--branch`, or set `DEPRADAR_REPOSITORY` and `DEPRADAR_BRANCH`, in those cases or on a CI
-system not listed above. `--dry-run` prints what was detected without uploading.
+system not listed above. `--dry-run` prints what was detected, and the request body, without uploading.
 
 #### Monorepos
 
@@ -107,9 +111,23 @@ detected, so each project shows up as its own repository and counts as one towar
 (cd packages/api && npx depradar scan --project api)            # reported as acme/shop:api
 ```
 
-Nested names such as `apps/web` are allowed. An empty `--project` fails the scan, as does a name with leading, trailing
+Nested names such as `apps/web` are allowed. An empty `--project` stops the scan, as does a name with leading, trailing
 or repeated slashes, `.` or `..` segments, whitespace, backslashes or colons. An empty `DEPRADAR_PROJECT` is ignored,
 like the other `DEPRADAR_` variables, so the scan uploads under the bare repository.
+
+#### Runtime Detection
+
+The scan also reports the major Node.js version the project targets, shown under Runtimes & engines in the dashboard.
+It comes from the first of these in the scanned directory that names a version:
+
+1. `.nvmrc`
+2. `.node-version`
+3. `engines.node` in `package.json`
+
+A project below the root of its Git repository, as in a monorepo, falls back to the same files at the repository root.
+Versions such as `18.17.0`, `v18`, `lts/hydrogen` and `18.x` are reported as `18`, and a range such as `^18.12 || >=20`
+as the lowest major it allows. Values that name no version, such as `node`, `lts/*` or `system`, are skipped. If no
+version is found, none is reported. `--verbose` shows where the version came from.
 
 ### CI/CD Integration
 
@@ -120,9 +138,26 @@ For CI/CD environments, simply set the API key as a secure environment variable:
 npx depradar scan
 ```
 
-The scan exits with a non-zero code if it can't read the lock file, can't detect the repository or branch, or the
-upload fails, so the CI step fails rather than passing with nothing uploaded. If DepRadar is rate limiting uploads,
-the scan prints a warning and exits 0.
+By default the scan never fails your build. If something goes wrong, it prints a one-line warning naming the cause
+and exits 0, so a DepRadar problem doesn't block a deploy. This covers the API being unreachable or not answering,
+server errors, an API key that isn't recognised (`API key not recognised: check the DEPRADAR_API_KEY secret`), plan
+limits on repositories and branches, a missing API key, and local problems such as a missing lock file or a repository
+or branch that can't be detected. If DepRadar is rate limiting uploads, the scan also prints a warning and exits 0.
+
+Each request times out after 30 seconds. After a network error, a timeout or a server error (5xx) the upload is
+retried once, 2 seconds later. Other errors, such as an invalid API key, are not retried.
+
+On GitHub Actions the warning is also written as a `::warning` annotation, so it shows on the workflow run summary and
+not only in the step log. Check it after setting up a new workflow: a mistyped `DEPRADAR_API_KEY` secret gives a green
+build with nothing uploaded.
+
+Failing open is safe because DepRadar flags a repository that stops reporting, so a scan that keeps failing doesn't go
+unnoticed. If you would rather have failures stop the build, pass `--fail-on-error` or set
+`DEPRADAR_FAIL_ON_ERROR=true`: every failure above then exits 1, and on GitHub Actions is annotated as an `::error`.
+
+To check what would be sent without uploading, run `npx depradar scan --dry-run`. It prints the request body as JSON,
+checked against the upload schema, and needs no API key. Besides the repository, branch and dependency graph, the body
+names the package manager (npm, pnpm, Yarn or Bun), taken from the lockfile.
 
 For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://www.depradar.com/docs/ci-cd).
 

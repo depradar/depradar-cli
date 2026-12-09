@@ -34,10 +34,14 @@ function tagFromRef(ref: string | null): string | null {
   return ref?.startsWith('refs/tags/') ? ref.slice('refs/tags/'.length) || null : null;
 }
 
+export function isGitHubActions(env: Env): boolean {
+  return env.GITHUB_ACTIONS === 'true';
+}
+
 export const CI_PROVIDERS: CiProvider[] = [
   {
     name: 'GitHub Actions',
-    detect: (env) => env.GITHUB_ACTIONS === 'true',
+    detect: isGitHubActions,
     repository: (env) => get(env, 'GITHUB_REPOSITORY'),
     // On pull requests GITHUB_REF_NAME is `<number>/merge`; GITHUB_HEAD_REF is the source branch.
     branch: (env) =>

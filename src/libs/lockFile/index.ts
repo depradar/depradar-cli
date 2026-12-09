@@ -1,21 +1,29 @@
 import fs from 'fs';
 import path from 'path';
 import { LogLevel, Print } from '../../utils/print';
-import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY } from './constants';
+import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
-import { DependencyGraph } from '@depradar/schema';
+import { detectNodeRuntime, NodeRuntime, withNodeRuntime } from './runtime';
+import { DependencyGraph, PackageManager } from '@depradar/schema';
 
 export default class LockFile {
   public readonly lockFileType: LockFileType;
+  public readonly packageManager: PackageManager;
   public readonly dependencyGraph: DependencyGraph;
 
-  /** Finds and parses the lockfile in `projectDir` (the working directory by default). */
+  /**
+   * Finds and parses the lockfile in `projectDir` (the working directory by default). The graph also holds the
+   * project's Node.js version, when one is declared, as an engine the root depends on.
+   */
   constructor(private readonly projectDir: string = process.cwd()) {
     const lockFileType = this.findLockFile();
     const content = fs.readFileSync(path.join(projectDir, lockFileType), 'utf8');
     this.lockFileType = lockFileType;
-    this.dependencyGraph = this.parseLockFile(lockFileType, content);
+    this.packageManager = PACKAGE_MANAGER_BY_LOCK_FILE[lockFileType];
+    const graph = this.parseLockFile(lockFileType, content);
+    const runtime = this.detectRuntime();
+    this.dependencyGraph = runtime ? withNodeRuntime(graph, runtime) : graph;
   }
 
   private findLockFile(): LockFileType {
@@ -45,6 +53,22 @@ export default class LockFile {
       );
     }
     return lockFileType;
+  }
+
+  /** Never throws: the scan goes ahead without a runtime rather than failing over it. */
+  private detectRuntime(): NodeRuntime | undefined {
+    try {
+      const runtime = detectNodeRuntime(this.projectDir);
+      Print.log(
+        runtime ? `Node.js ${runtime.version} from ${runtime.source}` : 'No Node.js version found',
+        LogLevel.verbose,
+      );
+      return runtime;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : error;
+      Print.log(`Could not detect the Node.js version: ${message}`, LogLevel.verbose);
+      return undefined;
+    }
   }
 
   private parseLockFile(lockFileType: LockFileType, lockFileContent: string): DependencyGraph {

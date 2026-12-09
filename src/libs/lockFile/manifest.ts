@@ -16,6 +16,7 @@ export type DependencyFields = {
 export type PackageManifest = DependencyFields & {
   name?: string;
   version?: string;
+  engines?: { node?: string };
   workspaces?: string[] | { packages?: string[] };
   /** yarn: ranges to resolve dependencies with instead of the ones declared. */
   resolutions?: Record<string, string>;

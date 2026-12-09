@@ -61,10 +61,15 @@ export class GraphBuilder {
   }
 
   build(): DependencyGraph {
-    const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-    return {
-      components: [...this.components.values()].sort((a, b) => byId(a.id, b.id)),
-      relationships: [...this.relationships.values()].sort((a, b) => byId(a.from, b.from) || byId(a.to, b.to)),
-    };
+    return sortGraph({ components: [...this.components.values()], relationships: [...this.relationships.values()] });
   }
+}
+
+/** Sorts components by id and relationships by parent then child, so the same project always gives the same graph. */
+export function sortGraph(graph: DependencyGraph): DependencyGraph {
+  const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return {
+    components: [...graph.components].sort((a, b) => byId(a.id, b.id)),
+    relationships: [...graph.relationships].sort((a, b) => byId(a.from, b.from) || byId(a.to, b.to)),
+  };
 }

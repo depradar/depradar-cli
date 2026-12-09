@@ -1,6 +1,7 @@
 import {
   apiErrorSchema,
   Ecosystem,
+  PackageManager,
   ROOT_COMPONENT_ID,
   snapshotCreateRequestSchema,
   snapshotCreateResponseSchema,
@@ -53,6 +54,45 @@ describe('ingest API contract', () => {
       cliVersion: '0.0.0-test',
       graph,
       extra: true,
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts a body without packageManager, as sent by older CLIs', () => {
+    const result = snapshotCreateRequestSchema.safeParse({
+      repository: 'example',
+      branch: 'main',
+      ecosystem: Ecosystem.NPM,
+      cliVersion: '0.0.0-test',
+      graph,
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it.each(Object.values(PackageManager))('accepts packageManager %s', (packageManager) => {
+    const result = snapshotCreateRequestSchema.safeParse({
+      repository: 'example',
+      branch: 'main',
+      ecosystem: Ecosystem.NPM,
+      packageManager,
+      cliVersion: '0.0.0-test',
+      graph,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.packageManager).toBe(packageManager);
+  });
+
+  it.each(['deno', 'NPM', ''])('rejects packageManager %p', (packageManager) => {
+    const result = snapshotCreateRequestSchema.safeParse({
+      repository: 'example',
+      branch: 'main',
+      ecosystem: Ecosystem.NPM,
+      packageManager,
+      cliVersion: '0.0.0-test',
+      graph,
     });
 
     expect(result.success).toBe(false);
