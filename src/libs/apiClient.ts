@@ -12,8 +12,6 @@ import packageJson from '../../package.json';
 /** The ingest request minus `cliVersion`, which the client fills in. */
 export type ScanBody = Omit<SnapshotCreateRequest, 'cliVersion'>;
 
-export type UploadResult = 'uploaded' | 'rateLimited';
-
 export const DEFAULT_API_URL = 'https://api.depradar.com';
 export const DEFAULT_APP_URL = 'https://app.depradar.com';
 
@@ -74,7 +72,7 @@ export default class ApiClient {
    * has a recent snapshot.
    * @throws ScanError if the results could not be uploaded.
    */
-  async uploadScanResults(scan: ScanBody): Promise<UploadResult> {
+  async uploadScanResults(scan: ScanBody): Promise<void> {
     const body = buildRequestBody(scan);
 
     const url = `${this.apiUrl}/v1/snapshots`;
@@ -90,12 +88,11 @@ export default class ApiClient {
     const result = snapshotCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
     if (result.success && result.data.rateLimited) {
       Print.log(result.data.message, LogLevel.warn);
-      return 'rateLimited';
+      return;
     }
 
     const resultsUrl = (result.success && result.data.url) || this.appUrl();
     Print.log(`Scan results uploaded successfully, view them now at ${resultsUrl}`, LogLevel.info);
-    return 'uploaded';
   }
 
   /** POSTs the body, retrying once after a network error, timeout or 5xx. Returns the last response. */

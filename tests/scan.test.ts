@@ -1,12 +1,14 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { scan, shouldFailOnError } from '../src/libs/scan';
+import { scan as runScan, ScanOptions, shouldFailOnError } from '../src/libs/scan';
 import * as detection from '../src/libs/repositoryDetection';
 import { PackageManager, snapshotCreateRequestSchema } from '@depradar/schema';
 import { loadFixtures } from './lockFile/fixtures';
 
 const fixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
+
+const scan = async (options: ScanOptions) => (await runScan(options)).ok;
 
 function mockFetch(body: unknown, init: ResponseInit = { status: 200 }) {
   const fetchMock = jest.fn().mockImplementation(async () => new Response(JSON.stringify(body), init));

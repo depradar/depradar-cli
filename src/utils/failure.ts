@@ -1,4 +1,5 @@
 import { LogLevel, Print } from './print';
+import { isGitHubActions } from '../libs/ciProviders';
 
 /** A failure whose message stands on its own and names the cause, so it is reported without a prefix. */
 export class ScanError extends Error {
@@ -32,7 +33,7 @@ export function reportFailure(message: string, failOnError: boolean, details?: s
     Print.log(details, level);
   }
 
-  if (process.env.GITHUB_ACTIONS === 'true') {
+  if (isGitHubActions(process.env)) {
     // Workflow commands are read from stdout whatever the log level.
     process.stdout.write(`${workflowCommand(failOnError ? 'error' : 'warning', message)}\n`);
   }

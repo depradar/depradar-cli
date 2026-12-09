@@ -1,7 +1,7 @@
 import path from 'path';
 import { snapshotCreateRequestSchema } from '@depradar/schema';
 import { RETRY_DELAY_MS } from '../src/libs/apiClient';
-import { scanExitCode, ScanOptions } from '../src/libs/scan';
+import { scan, ScanOptions } from '../src/libs/scan';
 import * as detection from '../src/libs/repositoryDetection';
 
 const fixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
@@ -20,9 +20,9 @@ function mockFetch(outcome: () => Response | Error) {
 
 /** Runs a scan, moving the clock past any retry delay, and returns its exit code. */
 async function run(options: ScanOptions): Promise<number> {
-  const exitCode = scanExitCode(options);
+  const result = scan(options);
   await jest.advanceTimersByTimeAsync(RETRY_DELAY_MS);
-  return exitCode;
+  return (await result).exitCode;
 }
 
 const target: ScanOptions = { apiKey: 'key', repository: 'acme/api', branch: 'main' };
@@ -127,7 +127,7 @@ const failures: Record<string, Failure> = {
   },
 };
 
-describe('scanExitCode', () => {
+describe('scan exit code', () => {
   const originalCwd = process.cwd();
   const originalEnv = { ...process.env };
   let stdout: jest.SpyInstance;

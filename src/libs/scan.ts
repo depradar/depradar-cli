@@ -29,13 +29,8 @@ const OVERRIDES = {
   branch: '--branch or set DEPRADAR_BRANCH',
 };
 
-/** The value passed on the command line, or the detected one. Logs why when neither is available. */
-function resolve(
-  kind: keyof typeof OVERRIDES,
-  given: string | undefined,
-  detect: () => Detection,
-  failOnError: boolean,
-): string | null {
+/** The value passed on the command line, or the detected one. A ScanError says why when neither is available. */
+function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect: () => Detection): string | ScanError {
   if (given?.trim()) {
     return given.trim();
   }
@@ -46,8 +41,7 @@ function resolve(
     return detected.value;
   }
 
-  reportFailure(`Could not detect the ${kind} name: ${detected.reason}. Pass it with ${OVERRIDES[kind]}.`, failOnError);
-  return null;
+  return new ScanError(`Could not detect the ${kind} name: ${detected.reason}. Pass it with ${OVERRIDES[kind]}.`);
 }
 
 /**
@@ -79,9 +73,10 @@ function resolveProject(given: string | undefined): string | undefined {
 /**
  * Scans the project in the working directory and uploads the results. Failures are reported as warnings, or as
  * errors with --fail-on-error.
- * @returns false if the scan or upload failed. A rate-limited upload counts as success.
+ * @returns whether the scan and upload succeeded (a rate-limited upload counts as success), and the process exit
+ * code: 1 only when it failed and --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
  */
-export async function scan(options: ScanOptions): Promise<boolean> {
+export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCode: number }> {
   const failOnError = shouldFailOnError(options);
   const ok = await run(options, failOnError);
   if (!ok && !failOnError) {
@@ -90,12 +85,7 @@ export async function scan(options: ScanOptions): Promise<boolean> {
       LogLevel.warn,
     );
   }
-  return ok;
-}
-
-/** The exit code for a scan: 1 only when it failed and --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set. */
-export async function scanExitCode(options: ScanOptions): Promise<number> {
-  return !(await scan(options)) && shouldFailOnError(options) ? 1 : 0;
+  return { ok, exitCode: !ok && failOnError ? 1 : 0 };
 }
 
 async function run(options: ScanOptions, failOnError: boolean): Promise<boolean> {
@@ -110,9 +100,13 @@ async function run(options: ScanOptions, failOnError: boolean): Promise<boolean>
     Print.log('Found dependencies:', LogLevel.info);
     Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
 
-    const baseRepository = resolve('repository', options.repository, detectRepository, failOnError);
-    const branch = resolve('branch', options.branch, detectBranch, failOnError);
-    if (!baseRepository || !branch) {
+    // Both are resolved before failing, so a run that detects neither reports both.
+    const baseRepository = resolve('repository', options.repository, detectRepository);
+    const branch = resolve('branch', options.branch, detectBranch);
+    if (typeof baseRepository !== 'string' || typeof branch !== 'string') {
+      for (const value of [baseRepository, branch]) {
+        if (value instanceof ScanError) reportFailure(value.message, failOnError);
+      }
       return false;
     }
     // A colon can't appear in a Git host path, so the result can't match a real repository such as a GitLab subgroup.

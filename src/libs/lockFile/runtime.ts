@@ -3,6 +3,7 @@ import path from 'path';
 import { ComponentType, DependencyGraph, RelationshipType, ROOT_COMPONENT_ID } from '@depradar/schema';
 import { LogLevel, Print } from '@/utils/print';
 import { componentId, sortGraph } from './graphBuilder';
+import { readManifest } from './manifest';
 
 export type NodeRuntime = {
   /** The major version only, such as `18`. */
@@ -123,15 +124,18 @@ function versionFileValue(content: string): string {
   return '';
 }
 
-type Source = { file: string; read: (content: string) => string | undefined };
+type Source = { file: string; read: (dir: string) => string | undefined };
+
+const readVersionFile = (file: string) => (dir: string) =>
+  versionFileValue(fs.readFileSync(path.join(dir, file), 'utf8'));
 
 const SOURCES: Source[] = [
-  { file: '.nvmrc', read: versionFileValue },
-  { file: '.node-version', read: versionFileValue },
+  { file: '.nvmrc', read: readVersionFile('.nvmrc') },
+  { file: '.node-version', read: readVersionFile('.node-version') },
   {
     file: 'package.json',
-    read: (content) => {
-      const node = (JSON.parse(content) as { engines?: { node?: unknown } }).engines?.node;
+    read: (dir) => {
+      const node: unknown = readManifest(dir)?.engines?.node;
       return typeof node === 'string' ? node : undefined;
     },
   },
@@ -144,7 +148,7 @@ function runtimeIn(dir: string, projectDir: string): NodeRuntime | undefined {
     let value: string | undefined;
     try {
       if (!fs.existsSync(filePath)) continue;
-      value = read(fs.readFileSync(filePath, 'utf8'));
+      value = read(dir);
     } catch (error) {
       Print.log(`Could not read ${label}: ${error instanceof Error ? error.message : error}`, LogLevel.verbose);
       continue;

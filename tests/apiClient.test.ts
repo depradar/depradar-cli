@@ -77,7 +77,7 @@ describe('ApiClient', () => {
 
   it('links to the results URL the server returns', async () => {
     mockFetch({ message: 'ok', url: 'https://app.depradar.com/acme/example/main' });
-    expect(await new ApiClient('key').uploadScanResults(scan)).toBe('uploaded');
+    await new ApiClient('key').uploadScanResults(scan);
     expect(info).toHaveBeenCalledWith(expect.stringContaining('https://app.depradar.com/acme/example/main'));
   });
 
@@ -156,7 +156,8 @@ describe('ApiClient', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(1);
 
-      expect(await result).toBe('uploaded');
+      await result;
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('Scan results uploaded successfully'));
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
@@ -180,7 +181,8 @@ describe('ApiClient', () => {
     it('retries a network error', async () => {
       const fetchMock = mockFetchSequence(networkError(), json({ message: 'ok' }));
 
-      expect(await uploadWithRetry()).toBe('uploaded');
+      expect(await uploadWithRetry()).toBeUndefined();
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('Scan results uploaded successfully'));
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
@@ -198,7 +200,8 @@ describe('ApiClient', () => {
     it('retries a timeout', async () => {
       const fetchMock = mockFetchSequence(timeoutError(), json({ message: 'ok' }));
 
-      expect(await uploadWithRetry()).toBe('uploaded');
+      expect(await uploadWithRetry()).toBeUndefined();
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('Scan results uploaded successfully'));
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
@@ -229,7 +232,7 @@ describe('ApiClient', () => {
   it('does not print a results link when the ingest was rate limited', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     mockFetch({ message: 'Rate limited', rateLimited: true, url: 'https://app.depradar.com/acme/example/main' });
-    expect(await new ApiClient('key').uploadScanResults(scan)).toBe('rateLimited');
+    await new ApiClient('key').uploadScanResults(scan);
     expect(info).not.toHaveBeenCalledWith(expect.stringContaining('view them now'));
     expect(warn).toHaveBeenCalledWith('Rate limited');
     warn.mockRestore();
