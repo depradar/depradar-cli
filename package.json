@@ -1,6 +1,6 @@
 {
   "name": "depradar",
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0",
   "description": "Secure, simplified dependency management for developers",
   "homepage": "https://www.depradar.com",
   "license": "Apache-2.0",
