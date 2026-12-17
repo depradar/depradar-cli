@@ -37,7 +37,7 @@
   },
   "scripts": {
     "build:schema": "npm run build -w @depradar/schema",
-    "build": "npm run build:schema && tsup",
+    "build": "npm run build:schema && tsup && node scripts/third-party-licenses.mjs",
     "watch": "tsup --watch",
     "lint": "eslint .",
     "typecheck": "npm run build:schema && tsc --noEmit && tsc -p packages/schema",

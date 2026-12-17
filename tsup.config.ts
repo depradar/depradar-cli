@@ -7,6 +7,8 @@ export default defineConfig({
   splitting: false,
   sourcemap: true,
   clean: true,
+  // Lists the bundled files for scripts/third-party-licenses.mjs, which deletes it after use.
+  metafile: true,
   target: 'node22',
   esbuildOptions(options) {
     options.supported = {
