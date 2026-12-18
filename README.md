@@ -185,6 +185,9 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set
 This project is licensed under the [Apache License 2.0](LICENSE). The `@depradar/schema` package in
 [`packages/schema`](packages/schema) is licensed under the [MIT License](packages/schema/LICENSE).
 
+The published CLI bundles a few open source packages (such as commander, zod and yaml). The build writes their
+licenses to `dist/THIRD_PARTY_LICENSES.txt`, which ships in the npm package.
+
 ## Trademarks
 
 DepRadar and the DepRadar logo are trademarks of Engarto Ltd. The licenses above do not grant permission to use them,
