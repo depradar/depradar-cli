@@ -60,6 +60,21 @@ existing ones.
 The CLI bundles the schema at build time, so a CLI release picks up schema changes from the repository and doesn't
 wait for the schema package to be published.
 
+## Releasing the PyPI launcher
+
+[`python/`](python) holds [`depradar-cli`](https://pypi.org/project/depradar-cli/), a small PyPI package that runs the
+latest `depradar` from npm. It has its own version and doesn't need a release when the CLI changes. It is published by
+hand:
+
+1. Bump `version` in `python/pyproject.toml` and merge it into `main`.
+2. Build and upload it with [uv](https://docs.astral.sh/uv/), using a PyPI API token when asked:
+
+   ```bash
+   cd python
+   rm -rf dist && uv build
+   uvx twine upload dist/*
+   ```
+
 ## One-time setup
 
 Trusted publishing must be configured on npmjs.com for each package, under **Settings → Trusted publishing → GitHub
