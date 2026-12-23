@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "depradar-cli"
+version = "0.0.1"
+description = "Run the DepRadar CLI from Python tooling. Requires Node.js"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "DepRadar", email = "hello@depradar.com" }]
+keywords = ["dependencies", "dependency-management", "lockfile", "security"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Build Tools",
+]
+
+[project.urls]
+Homepage = "https://www.depradar.com"
+Documentation = "https://www.depradar.com/docs"
+Repository = "https://github.com/depradar/depradar-cli"
+Issues = "https://github.com/depradar/depradar-cli/issues"
+
+# Not `depradar`: an unrelated PyPI package already installs a command with that name.
+[project.scripts]
+depradar-cli = "depradar_cli:main"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md", "LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/depradar_cli"]

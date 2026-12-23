@@ -1,0 +1,26 @@
+# depradar-cli
+
+Runs the [DepRadar](https://www.depradar.com) CLI from Python tooling such as `uvx` and `pipx`. DepRadar scans your
+project's dependencies and reports them to your DepRadar dashboard.
+
+This package is a small launcher. It uses `npx` to download and run the latest version of the
+[`depradar`](https://www.npmjs.com/package/depradar) npm package, so it needs **Node.js 22.12 or later**.
+
+DepRadar currently scans npm, pnpm, Yarn and Bun lockfiles. It doesn't scan Python dependencies yet.
+
+## Usage
+
+```bash
+export DEPRADAR_API_KEY="your-api-key"
+uvx depradar-cli scan
+```
+
+Or install it with `pipx install depradar-cli` and run `depradar-cli scan`. All arguments are passed to the CLI. See
+the [CLI documentation](https://github.com/depradar/depradar-cli#usage) for the options.
+
+The `depradar` package on PyPI is a different project and isn't connected to DepRadar.
+
+## License
+
+[Apache License 2.0](https://github.com/depradar/depradar-cli/blob/main/LICENSE). DepRadar and the DepRadar logo are
+trademarks of Engarto Ltd.
