@@ -6,7 +6,7 @@
   </a>
   <h1>DepRadar</h1>
 
-<img alt="Static Badge" src="https://img.shields.io/badge/STATUS-IN DEVELOPMENT-red?style=for-the-badge&labelColor=%23000000">
+<img alt="Static Badge" src="https://img.shields.io/badge/STATUS-IN EARLY ACCESS-red?style=for-the-badge&labelColor=%23000000">
 <a href="https://github.com/depradar/depradar-cli/blob/main/LICENSE">
 <img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-Apache%202.0-green?style=for-the-badge&labelColor=%23000000"></a>
 
