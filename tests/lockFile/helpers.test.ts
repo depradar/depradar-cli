@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { declaredDependencies, findWorkspaceDirs, readWorkspaces } from '@/libs/lockFile/manifest';
-import { parseNpmAlias, splitNameAndSpecifier, versionFromTarballUrl } from '@/libs/lockFile/utils';
+import { parseNpmAlias, splitNameAndSpecifier, stripUrlCredentials, versionFromTarballUrl } from '@/libs/lockFile/utils';
 
 function tempProject(files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
@@ -86,5 +86,26 @@ describe('utils', () => {
     );
     expect(versionFromTarballUrl('pkg', 'https://example.com/downloads/pkg.tgz')).toBeUndefined();
     expect(versionFromTarballUrl('pkg', 'https://registry.npmjs.org/other/-/other-1.0.0.tgz')).toBeUndefined();
+  });
+
+  it.each([
+    ['https://user:pass@example.com/lib.tgz', 'https://example.com/lib.tgz'],
+    ['git+https://token@github.com/acme/lib.git#abc1234', 'git+https://github.com/acme/lib.git#abc1234'],
+    ['https://user:p@ss@example.com/lib.tgz', 'https://example.com/lib.tgz'],
+    ['https://example.com/lib.tgz?token=secret#sha', 'https://example.com/lib.tgz#sha'],
+    ['lib@https://user:pass@example.com/lib.tgz', 'lib@https://example.com/lib.tgz'],
+  ])('removes credentials from %s', (value, expected) => {
+    expect(stripUrlCredentials(value)).toBe(expected);
+  });
+
+  it.each([
+    '1.2.3',
+    '@scope/lib@1.2.3',
+    'github:acme/lib#abc1234',
+    'git@github.com:acme/lib.git',
+    'git+ssh://git@github.com/acme/lib.git#abc1234',
+    'https://example.com/@scope/lib/-/lib-1.0.0.tgz',
+  ])('leaves %s alone', (value) => {
+    expect(stripUrlCredentials(value)).toBe(value);
   });
 });
