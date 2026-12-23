@@ -610,3 +610,83 @@ it('relationship types used by the parsers are all known to the schema', () => {
     ]),
   );
 });
+
+describe('credentials in dependency URLs', () => {
+  const REMOTE = 'git+https://user:s3cret@git.example.com/acme/lib.git#abc1234';
+  const TARBALL = 'https://user:s3cret@files.example.com/lib.tgz?token=s3cret';
+  const CLEAN_REMOTE = 'lib@git+https://git.example.com/acme/lib.git#abc1234';
+  const CLEAN_TARBALL = 'lib@https://files.example.com/lib.tgz';
+
+  const lockfiles: [string, () => ReturnType<PackageLockParser['parse']>, string][] = [
+    [
+      'package-lock.json (lockfileVersion 1)',
+      () =>
+        new PackageLockParser().parse(
+          JSON.stringify({ lockfileVersion: 1, dependencies: { lib: { version: REMOTE, from: REMOTE } } }),
+        ),
+      CLEAN_REMOTE,
+    ],
+    [
+      'pnpm-lock.yaml',
+      () =>
+        new PnpmLockParser().parse(
+          [
+            "lockfileVersion: '9.0'",
+            'importers:',
+            '  .:',
+            '    dependencies:',
+            '      lib:',
+            `        specifier: ${TARBALL}`,
+            `        version: ${TARBALL}`,
+            'packages:',
+            `  lib@${TARBALL}:`,
+            `    resolution: {tarball: ${TARBALL}}`,
+            'snapshots:',
+            `  lib@${TARBALL}: {}`,
+            '',
+          ].join('\n'),
+        ),
+      CLEAN_TARBALL,
+    ],
+    [
+      'yarn.lock',
+      () => new YarnLockParser().parse(['# yarn lockfile v1', '', `"lib@${TARBALL}":`, `  version "${TARBALL}"`, ''].join('\n')),
+      CLEAN_TARBALL,
+    ],
+    [
+      'bun.lock',
+      () =>
+        new BunLockParser().parse(
+          JSON.stringify({
+            lockfileVersion: 1,
+            workspaces: { '': { dependencies: { lib: REMOTE } } },
+            packages: { lib: [`lib@${REMOTE}`, {}, 'abc1234'] },
+          }),
+        ),
+      CLEAN_REMOTE,
+    ],
+  ];
+
+  it.each(lockfiles)('are not included in the graph from %s', (_name, parse, expected) => {
+    const graph = parse();
+    expect(graph.components.map((component) => component.id)).toEqual([expected]);
+    expect(JSON.stringify(graph)).not.toContain('s3cret');
+  });
+
+  it('are not included in warnings', () => {
+    new PnpmLockParser().parse(
+      [
+        "lockfileVersion: '9.0'",
+        'importers:',
+        '  .:',
+        '    dependencies:',
+        '      lib:',
+        `        specifier: ${TARBALL}`,
+        `        version: ${TARBALL}`,
+        '',
+      ].join('\n'),
+    );
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).not.toContain('s3cret');
+  });
+});

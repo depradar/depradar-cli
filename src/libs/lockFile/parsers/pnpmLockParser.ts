@@ -2,7 +2,7 @@ import { parseAllDocuments } from 'yaml';
 import { DependencyGraph, RelationshipType } from '@depradar/schema';
 import { LockFileParser } from '../types';
 import { GraphBuilder, ROOT_COMPONENT_ID } from '../graphBuilder';
-import { assertNoMergeConflicts, splitNameAndSpecifier } from '../utils';
+import { assertNoMergeConflicts, splitNameAndSpecifier, stripUrlCredentials } from '../utils';
 import { LogLevel, Print } from '@/utils/print';
 
 const LOCK_FILE_NAME = 'pnpm-lock.yaml';
@@ -147,7 +147,10 @@ class PnpmLockTraversal {
     const key = this.resolveKey(name, reference);
     if (!key) {
       if (type === RelationshipType.OptionalDependency) {
-        Print.log(`${name}@${reference} (optional) is not in ${LOCK_FILE_NAME}, skipping`, LogLevel.verbose);
+        Print.log(
+          `${name}@${stripUrlCredentials(reference)} (optional) is not in ${LOCK_FILE_NAME}, skipping`,
+          LogLevel.verbose,
+        );
       } else {
         this.builder.warn(
           `${name}@${reference} is required by ${from} but missing from ${LOCK_FILE_NAME}; the lockfile may be out of date`,

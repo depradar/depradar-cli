@@ -7,6 +7,7 @@ import {
   ROOT_COMPONENT_ID,
 } from '@depradar/schema';
 import { LogLevel, Print } from '@/utils/print';
+import { stripUrlCredentials } from './utils';
 
 export { ROOT_COMPONENT_ID };
 
@@ -34,8 +35,13 @@ export class GraphBuilder {
   private readonly relationships = new Map<string, DependencyEdge>();
   private readonly warnings = new Set<string>();
 
-  /** Adds a package (once) and returns its id. */
-  addComponent(name: string, version: string): string {
+  /**
+   * Adds a package (once) and returns its id. The version of a package installed from a URL is that
+   * URL, so credentials are removed here, before they can reach the graph or the API.
+   */
+  addComponent(rawName: string, rawVersion: string): string {
+    const name = stripUrlCredentials(rawName);
+    const version = stripUrlCredentials(rawVersion);
     const id = componentId(name, version);
     if (!this.components.has(id)) {
       this.components.set(id, { id, name, version, type: ComponentType.Package });
@@ -54,7 +60,8 @@ export class GraphBuilder {
   }
 
   /** Logs a warning once, however many packages trigger it. */
-  warn(message: string): void {
+  warn(rawMessage: string): void {
+    const message = stripUrlCredentials(rawMessage);
     if (this.warnings.has(message)) return;
     this.warnings.add(message);
     Print.log(message, LogLevel.warn);
