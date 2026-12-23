@@ -61,7 +61,7 @@ const failures: Record<string, Failure> = {
       mockFetch(() => json({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 }));
     },
     options: target,
-    message: 'API key not recognised: check the DEPRADAR_API_KEY secret',
+    message: 'API key not recognised: check the key passed with --api-key',
   },
   'a 403': {
     setup: () => {

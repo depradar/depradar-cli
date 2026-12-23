@@ -6,6 +6,7 @@ import ApiClient, {
   RETRY_DELAY_MS,
 } from '../src/libs/apiClient';
 import { ScanError } from '../src/utils/failure';
+import { mockCi } from './mocks/ci';
 import { ComponentType, Ecosystem, RelationshipType, ROOT_COMPONENT_ID } from '@depradar/schema';
 
 const scan = {
@@ -105,10 +106,16 @@ describe('ApiClient', () => {
     );
   });
 
-  it('names the API key secret when the key is not recognised', async () => {
+  it.each([
+    ['environment', undefined, 'the DEPRADAR_API_KEY environment variable'],
+    ['environment', 'true', 'the DEPRADAR_API_KEY secret'],
+    ['option', undefined, 'the key passed with --api-key'],
+    ['option', 'true', 'the key passed with --api-key'],
+  ] as const)('says where to look for a refused key (%s, CI=%s)', async (source, ci, place) => {
+    mockCi(ci);
     const fetchMock = mockFetch({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 });
-    await expect(new ApiClient('key').uploadScanResults(scan)).rejects.toThrow(
-      new ScanError('API key not recognised: check the DEPRADAR_API_KEY secret'),
+    await expect(new ApiClient('key', source).uploadScanResults(scan)).rejects.toThrow(
+      new ScanError(`API key not recognised: check ${place}`),
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

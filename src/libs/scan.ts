@@ -2,8 +2,8 @@ import { LogLevel, Print } from '@/utils/print';
 import LockFile from '@/libs/lockFile';
 import ApiHelper, { buildRequestBody, ScanBody } from '@/libs/apiClient';
 import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
-import { Ecosystem } from '@depradar/schema';
-import { buildTreeFromGraph } from '@/utils/treeBuilder';
+import { isCi } from '@/libs/ciProviders';
+import { ComponentType, DependencyGraph, Ecosystem, ROOT_COMPONENT_ID } from '@depradar/schema';
 import { reportFailure, ScanError } from '@/utils/failure';
 
 export interface ScanOptions {
@@ -70,6 +70,15 @@ function resolveProject(given: string | undefined): string | undefined {
   return project;
 }
 
+/** How many packages the lock file holds, leaving out the Node.js version the graph also carries. */
+function describePackages({ components, relationships }: DependencyGraph): string {
+  const packages = new Set(components.filter(({ type }) => type === ComponentType.Package).map(({ id }) => id));
+  const direct = new Set(
+    relationships.filter(({ from, to }) => from === ROOT_COMPONENT_ID && packages.has(to)).map(({ to }) => to),
+  );
+  return `${packages.size} ${packages.size === 1 ? 'package' : 'packages'} (${direct.size} direct)`;
+}
+
 /**
  * Scans the project in the working directory and uploads the results. Failures are reported as warnings, or as
  * errors with --fail-on-error.
@@ -81,7 +90,9 @@ export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCod
   const ok = await run(options, failOnError);
   if (!ok && !failOnError) {
     Print.log(
-      'Scan results were not uploaded; the build continues. Pass --fail-on-error or set DEPRADAR_FAIL_ON_ERROR=true to fail it instead.',
+      isCi(process.env)
+        ? 'Scan results were not uploaded; the build continues. Pass --fail-on-error or set DEPRADAR_FAIL_ON_ERROR=true to fail it instead.'
+        : 'Scan results were not uploaded.',
       LogLevel.warn,
     );
   }
@@ -97,8 +108,7 @@ async function run(options: ScanOptions, failOnError: boolean): Promise<boolean>
       throw new Error('No dependency graph could be constructed from the lock file');
     }
 
-    Print.log('Found dependencies:', LogLevel.info);
-    Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
+    Print.log(`Found ${describePackages(lockFile.dependencyGraph)} in ${lockFile.lockFileType}`, LogLevel.info);
 
     // Both are resolved before failing, so a run that detects neither reports both.
     const baseRepository = resolve('repository', options.repository, detectRepository);
@@ -129,7 +139,9 @@ async function run(options: ScanOptions, failOnError: boolean): Promise<boolean>
 
     // Read here rather than as a commander default, which --help would print.
     const apiKey = options.apiKey ?? process.env.DEPRADAR_API_KEY ?? '';
-    await new ApiHelper(apiKey).uploadScanResults(result);
+    const client = new ApiHelper(apiKey, options.apiKey === undefined ? 'environment' : 'option');
+    Print.log(`Uploading results for ${repository} (${branch})`, LogLevel.info);
+    await client.uploadScanResults(result);
     return true;
   } catch (error) {
     if (error instanceof ScanError) {

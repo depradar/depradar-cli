@@ -49,6 +49,8 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
    ```
 4. Open the link the CLI prints, or go to [app.depradar.com](https://app.depradar.com)
 
+Run it from the directory that holds the lock file. In a workspace, that is the root.
+
 ## Usage
 
 DepRadar is designed to be run directly with npx without installation:
@@ -68,6 +70,8 @@ npx depradar scan [options]
   [CI/CD Integration](#cicd-integration))
 - `-v, --version`: Show version information
 - `--verbose`: Enable verbose logging
+
+`npx depradar tree` prints the dependency tree without uploading anything.
 
 ### Environment Variables
 
@@ -166,8 +170,7 @@ For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https
 After scanning, visit [app.depradar.com](https://app.depradar.com) to view your dependency insights, including:
 
 - Dependency versions across repositories
-- Security vulnerabilities
-- Outdated packages
+- Security vulnerabilities, and the versions that fix them
 - Dependency usage patterns
 
 ## Support
