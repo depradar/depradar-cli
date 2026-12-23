@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "depradar-cli"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Run the DepRadar CLI from Python tooling. Requires Node.js"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -29,6 +29,9 @@ Issues = "https://github.com/depradar/depradar-cli/issues"
 # Not `depradar`: an unrelated PyPI package already installs a command with that name.
 [project.scripts]
 depradar-cli = "depradar_cli:main"
+
+[tool.hatch.version]
+path = "src/depradar_cli/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 only-include = ["src", "README.md", "LICENSE"]
