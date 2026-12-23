@@ -12,6 +12,10 @@ published. That workflow first runs the same checks as pull requests
 ([`ci.yml`](.github/workflows/ci.yml)), then publishes with
 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository.
 
+Only the `publish` job may request an npm token (`id-token: write`), and it only downloads and publishes the package the
+`pack` job built. Don't add a checkout, an install or a build to it. Actions are pinned to commit SHAs: when updating
+one, change the SHA and the version comment together.
+
 ## Releasing the CLI
 
 1. **Bump the version** on a branch and merge it into `main` through a pull request:
@@ -35,8 +39,8 @@ published. That workflow first runs the same checks as pull requests
    Then click **Publish release**.
 
 3. **Watch the run.** Under **Actions → Release**, the `test` job runs lint, typecheck, the tests on every supported
-   Node version and the build, then `publish` pushes the package. The run fails before publishing if the tag doesn't
-   match the `package.json` version.
+   Node version and the build, `pack` builds the package, and `publish` pushes that build to npm. The run fails
+   before publishing if the tag doesn't match the `package.json` version.
 
 4. **Check it's live:**
 
