@@ -4,6 +4,7 @@ import { LogLevel, Print } from '../../utils/print';
 import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
+import { describeMissingLockFile } from './missingLockFile';
 import { detectNodeRuntime, NodeRuntime, withNodeRuntime } from './runtime';
 import { DependencyGraph, PackageManager } from '@depradar/schema';
 
@@ -35,9 +36,7 @@ export default class LockFile {
           `${BUN_BINARY_LOCK_FILE} is a binary lockfile and cannot be read. Upgrade to bun 1.2 or later, or run \`bun install --save-text-lockfile\`, to create a text bun.lock.`,
         );
       }
-      throw new Error(
-        `No lock file found. Please ensure you have one of the following lock files in your project:\n   ${LOCK_FILE_PRIORITY.join(',\n   ')}`,
-      );
+      throw new Error(describeMissingLockFile(this.projectDir));
     }
 
     const [lockFileType, ...others] = found;

@@ -5,6 +5,7 @@ import { registerCommands } from '@/commands';
 import { LogLevel, Print } from '@/utils/print';
 import { version } from '../package.json';
 
+program.name('depradar');
 registerCommands(program);
 
 program.version(version, '-v, --version');

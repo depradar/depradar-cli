@@ -1,4 +1,4 @@
-import { detectCiProvider } from '../src/libs/ciProviders';
+import { detectCiProvider, isCi } from '../src/libs/ciProviders';
 
 type Case = [string, NodeJS.ProcessEnv, { repository: string | null; branch: string | null; tag: string | null }];
 
@@ -171,6 +171,17 @@ describe('CI providers', () => {
     expect({ repository: provider!.repository(env), branch: provider!.branch(env), tag: provider!.tag(env) }).toEqual(
       expected,
     );
+  });
+
+  it.each([
+    [{}, false],
+    [{ CI: '' }, false],
+    [{ CI: 'false' }, false],
+    [{ CI: 'true' }, true],
+    [{ CI: 'woodpecker' }, true],
+    [{ TF_BUILD: 'True' }, true],
+  ])('reports whether %j is a CI run', (env, expected) => {
+    expect(isCi(env)).toBe(expected);
   });
 
   it('detects nothing outside CI', () => {

@@ -5,6 +5,7 @@ import { scan as runScan, ScanOptions, shouldFailOnError } from '../src/libs/sca
 import * as detection from '../src/libs/repositoryDetection';
 import { PackageManager, snapshotCreateRequestSchema } from '@depradar/schema';
 import { loadFixtures } from './lockFile/fixtures';
+import { mockCi } from './mocks/ci';
 
 const fixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
 
@@ -27,6 +28,7 @@ describe('scan', () => {
     delete process.env.DEPRADAR_PROJECT;
     delete process.env.DEPRADAR_FAIL_ON_ERROR;
     delete process.env.GITHUB_ACTIONS;
+    mockCi('true');
     process.chdir(fixture);
     info = jest.spyOn(console, 'info').mockImplementation(() => {});
     warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -119,9 +121,28 @@ describe('scan', () => {
     const ok = await scan({ apiKey: 'key', repository: 'example', branch: 'main' });
 
     expect(ok).toBe(false);
-    expect(warn).toHaveBeenCalledWith('API key not recognised: check the DEPRADAR_API_KEY secret');
+    expect(warn).toHaveBeenCalledWith('API key not recognised: check the key passed with --api-key');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('the build continues'));
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it('does not mention a build outside CI', async () => {
+    mockCi(undefined);
+    mockFetch({ error: { code: 'unauthorized', message: 'Invalid API key' } }, { status: 401 });
+
+    expect(await scan({ apiKey: 'key', repository: 'example', branch: 'main' })).toBe(false);
+    expect(warn).toHaveBeenCalledWith('Scan results were not uploaded.');
+  });
+
+  it('prints what it found and where it goes, not the whole tree', async () => {
+    mockFetch({ message: 'ok', url: 'https://app.depradar.com/acme/api/main' });
+
+    expect(await scan({ apiKey: 'key', repository: 'acme/api', branch: 'main' })).toBe(true);
+    expect(info.mock.calls.map(([message]) => message)).toEqual([
+      'Found 25 packages (10 direct) in package-lock.json',
+      'Uploading results for acme/api (main)',
+      'Scan results uploaded successfully, view them now at https://app.depradar.com/acme/api/main',
+    ]);
   });
 
   it('reports a rejected upload as an error with failOnError', async () => {
@@ -130,7 +151,7 @@ describe('scan', () => {
     const ok = await scan({ apiKey: 'key', repository: 'example', branch: 'main', failOnError: true });
 
     expect(ok).toBe(false);
-    expect(error).toHaveBeenCalledWith('API key not recognised: check the DEPRADAR_API_KEY secret');
+    expect(error).toHaveBeenCalledWith('API key not recognised: check the key passed with --api-key');
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('the build continues'));
   });
 
@@ -391,7 +412,7 @@ describe('scan', () => {
     expect(await scan({ apiKey: 'key', repository: 'example', branch: 'main' })).toBe(false);
 
     expect(stdout).toHaveBeenCalledWith(
-      '::warning title=DepRadar::API key not recognised: check the DEPRADAR_API_KEY secret\n',
+      '::warning title=DepRadar::API key not recognised: check the key passed with --api-key\n',
     );
   });
 
@@ -403,7 +424,7 @@ describe('scan', () => {
     expect(await scan({ apiKey: 'key', repository: 'example', branch: 'main', failOnError: true })).toBe(false);
 
     expect(stdout).toHaveBeenCalledWith(
-      '::error title=DepRadar::API key not recognised: check the DEPRADAR_API_KEY secret\n',
+      '::error title=DepRadar::API key not recognised: check the key passed with --api-key\n',
     );
   });
 

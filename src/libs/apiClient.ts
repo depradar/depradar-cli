@@ -1,5 +1,6 @@
 import { LogLevel, Print } from '../utils/print';
 import { ScanError } from '../utils/failure';
+import { isCi } from './ciProviders';
 import { z } from 'zod';
 import {
   apiErrorSchema,
@@ -58,7 +59,11 @@ function describeStatus(response: Response): string {
 export default class ApiClient {
   private readonly apiUrl = (process.env.DEPRADAR_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
 
-  constructor(private apiKey: string) {
+  constructor(
+    private apiKey: string,
+    /** Where the key came from, so that a refused key is reported against the right place. */
+    private keySource: 'environment' | 'option' = 'environment',
+  ) {
     if (!this.apiKey) {
       throw new ScanError(
         'No API key provided: set the DEPRADAR_API_KEY environment variable or pass --api-key. ' +
@@ -76,7 +81,6 @@ export default class ApiClient {
     const body = buildRequestBody(scan);
 
     const url = `${this.apiUrl}/v1/snapshots`;
-    Print.log('Uploading scan results...', LogLevel.verbose);
     Print.log({ url, body }, LogLevel.verbose);
 
     const response = await this.post(url, JSON.stringify(body));
@@ -129,7 +133,7 @@ export default class ApiClient {
 
   private async rejection(response: Response): Promise<ScanError> {
     if (response.status === 401) {
-      return new ScanError('API key not recognised: check the DEPRADAR_API_KEY secret');
+      return new ScanError(`API key not recognised: check ${this.describeKeySource()}`);
     }
 
     const error = apiErrorSchema.safeParse(await response.json().catch(() => undefined));
@@ -143,6 +147,13 @@ export default class ApiClient {
     return new ScanError(
       `Upload rejected by DepRadar: ${serverMessage ?? `the API returned ${describeStatus(response)}`}`,
     );
+  }
+
+  private describeKeySource(): string {
+    if (this.keySource === 'option') {
+      return 'the key passed with --api-key';
+    }
+    return `the DEPRADAR_API_KEY ${isCi(process.env) ? 'secret' : 'environment variable'}`;
   }
 
   /** Where to send people if the server didn't return a results link. Self-hosted installs serve the app and API from one origin. */

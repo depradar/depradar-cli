@@ -124,3 +124,9 @@ export const CI_PROVIDERS: CiProvider[] = [
 export function detectCiProvider(env: Env): CiProvider | null {
   return CI_PROVIDERS.find((provider) => provider.detect(env)) ?? null;
 }
+
+/** Whether this is a CI run, including on systems not listed above, most of which set `CI`. */
+export function isCi(env: Env): boolean {
+  const ci = env.CI?.trim().toLowerCase();
+  return (Boolean(ci) && ci !== 'false' && ci !== '0') || detectCiProvider(env) !== null;
+}
