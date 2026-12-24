@@ -1,10 +1,16 @@
-import { PassThrough } from 'stream';
+import { PassThrough, Writable } from 'stream';
 import { askYesNo } from '../src/utils/askYesNo';
 
 function terminal() {
   const input = new PassThrough();
-  const output = new PassThrough();
-  const prompts = () => (output.read()?.toString() ?? '').split('Send? ').length - 1;
+  let written = '';
+  const output = new Writable({
+    write(chunk, _encoding, done) {
+      written += chunk;
+      done();
+    },
+  });
+  const prompts = () => written.split('Send? ').length - 1;
   return { input, output, prompts };
 }
 
