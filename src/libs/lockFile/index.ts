@@ -4,9 +4,10 @@ import { LogLevel, Print } from '../../utils/print';
 import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
-import { describeMissingLockFile } from './missingLockFile';
+import { describeMissingLockFile, detectUnsupportedPackageManager } from './missingLockFile';
 import { detectNodeRuntime, NodeRuntime, withNodeRuntime } from './runtime';
-import { DependencyGraph, PackageManager } from '@depradar/schema';
+import { LockFileError } from '../../utils/failure';
+import { DependencyGraph, PackageManager, ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
 
 export default class LockFile {
   public readonly lockFileType: LockFileType;
@@ -19,10 +20,9 @@ export default class LockFile {
    */
   constructor(private readonly projectDir: string = process.cwd()) {
     const lockFileType = this.findLockFile();
-    const content = fs.readFileSync(path.join(projectDir, lockFileType), 'utf8');
     this.lockFileType = lockFileType;
     this.packageManager = PACKAGE_MANAGER_BY_LOCK_FILE[lockFileType];
-    const graph = this.parseLockFile(lockFileType, content);
+    const graph = this.readGraph(lockFileType);
     const runtime = this.detectRuntime();
     this.dependencyGraph = runtime ? withNodeRuntime(graph, runtime) : graph;
   }
@@ -32,11 +32,15 @@ export default class LockFile {
 
     if (found.length === 0) {
       if (fs.existsSync(path.join(this.projectDir, BUN_BINARY_LOCK_FILE))) {
-        throw new Error(
+        throw new LockFileError(
           `${BUN_BINARY_LOCK_FILE} is a binary lockfile and cannot be read. Upgrade to bun 1.2 or later, or run \`bun install --save-text-lockfile\`, to create a text bun.lock.`,
+          { error: ScanErrorCode.NoLockFile, unsupportedPackageManager: UnsupportedPackageManager.BunBinary },
         );
       }
-      throw new Error(describeMissingLockFile(this.projectDir));
+      throw new LockFileError(describeMissingLockFile(this.projectDir), {
+        error: ScanErrorCode.NoLockFile,
+        unsupportedPackageManager: detectUnsupportedPackageManager(this.projectDir),
+      });
     }
 
     const [lockFileType, ...others] = found;
@@ -67,6 +71,18 @@ export default class LockFile {
       const message = error instanceof Error ? error.message : error;
       Print.log(`Could not detect the Node.js version: ${message}`, LogLevel.verbose);
       return undefined;
+    }
+  }
+
+  private readGraph(lockFileType: LockFileType): DependencyGraph {
+    try {
+      return this.parseLockFile(lockFileType, fs.readFileSync(path.join(this.projectDir, lockFileType), 'utf8'));
+    } catch (error) {
+      throw new LockFileError(
+        error instanceof Error ? error.message : String(error),
+        { error: ScanErrorCode.LockFileUnreadable, packageManager: this.packageManager },
+        { cause: error },
+      );
     }
   }
 

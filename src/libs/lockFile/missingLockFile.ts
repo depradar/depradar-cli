@@ -1,20 +1,49 @@
 import fs from 'fs';
 import path from 'path';
+import { UnsupportedPackageManager } from '@depradar/schema';
 import { LOCK_FILE_PRIORITY } from './constants';
 
-/** Manifests of ecosystems DepRadar doesn't read, by the name to use for each in a message. */
-const UNSUPPORTED_MANIFESTS: Record<string, string> = {
-  'requirements.txt': 'Python',
-  'pyproject.toml': 'Python',
-  Pipfile: 'Python',
-  'go.mod': 'Go',
-  'Cargo.toml': 'Rust',
-  'pom.xml': 'Java',
-  'build.gradle': 'Java',
-  'build.gradle.kts': 'Kotlin',
-  Gemfile: 'Ruby',
-  'composer.json': 'PHP',
+type UnsupportedProject = { language: string; packageManager: UnsupportedPackageManager };
+
+const python = (packageManager: UnsupportedPackageManager): UnsupportedProject => ({
+  language: 'Python',
+  packageManager,
+});
+
+/**
+ * Files that show a project uses something DepRadar doesn't read, most specific first: a Poetry project also has a
+ * pyproject.toml, and any Python project can have a requirements.txt.
+ */
+const UNSUPPORTED_PROJECT_FILES: Record<string, UnsupportedProject> = {
+  'poetry.lock': python(UnsupportedPackageManager.Poetry),
+  'uv.lock': python(UnsupportedPackageManager.Uv),
+  'pdm.lock': python(UnsupportedPackageManager.Pdm),
+  'Pipfile.lock': python(UnsupportedPackageManager.Pipenv),
+  Pipfile: python(UnsupportedPackageManager.Pipenv),
+  'requirements.txt': python(UnsupportedPackageManager.Pip),
+  'pyproject.toml': python(UnsupportedPackageManager.PythonUnknown),
+  'go.mod': { language: 'Go', packageManager: UnsupportedPackageManager.Go },
+  'Cargo.toml': { language: 'Rust', packageManager: UnsupportedPackageManager.Cargo },
+  'pom.xml': { language: 'Java', packageManager: UnsupportedPackageManager.Maven },
+  'build.gradle': { language: 'Java', packageManager: UnsupportedPackageManager.Gradle },
+  'build.gradle.kts': { language: 'Kotlin', packageManager: UnsupportedPackageManager.Gradle },
+  Gemfile: { language: 'Ruby', packageManager: UnsupportedPackageManager.Bundler },
+  'composer.json': { language: 'PHP', packageManager: UnsupportedPackageManager.Composer },
+  'packages.lock.json': { language: '.NET', packageManager: UnsupportedPackageManager.Nuget },
+  'deno.lock': { language: 'Deno', packageManager: UnsupportedPackageManager.Deno },
+  'deno.json': { language: 'Deno', packageManager: UnsupportedPackageManager.Deno },
 };
+
+function findUnsupportedProject(projectDir: string): (UnsupportedProject & { file: string }) | undefined {
+  const file = Object.keys(UNSUPPORTED_PROJECT_FILES).find((name) => fs.existsSync(path.join(projectDir, name)));
+  return file === undefined ? undefined : { file, ...UNSUPPORTED_PROJECT_FILES[file] };
+}
+
+/** A project with a package.json is a JavaScript one that has no lock file yet, whatever else is next to it. */
+export function detectUnsupportedPackageManager(projectDir: string): UnsupportedPackageManager | undefined {
+  if (fs.existsSync(path.join(projectDir, 'package.json'))) return undefined;
+  return findUnsupportedProject(projectDir)?.packageManager;
+}
 
 /**
  * The nearest directory above `projectDir` with a lock file, as in a workspace package. Only looks inside the Git
@@ -43,9 +72,9 @@ function nextStep(projectDir: string): string {
     return 'Install the dependencies with your package manager to create one, and commit it.';
   }
 
-  const manifest = Object.keys(UNSUPPORTED_MANIFESTS).find((name) => fs.existsSync(path.join(projectDir, name)));
-  if (manifest) {
-    return `This looks like a ${UNSUPPORTED_MANIFESTS[manifest]} project (${manifest}), which DepRadar can't scan yet.`;
+  const unsupported = findUnsupportedProject(projectDir);
+  if (unsupported) {
+    return `This looks like a ${unsupported.language} project (${unsupported.file}), which DepRadar can't scan yet.`;
   }
 
   return 'If your project is in a subdirectory, run the scan from there.';

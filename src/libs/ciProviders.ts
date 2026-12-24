@@ -1,9 +1,11 @@
+import { CiProviderCode } from '@depradar/schema';
 import { parseRepositoryPath } from '@/libs/gitHelper';
 
 type Env = NodeJS.ProcessEnv;
 
 export interface CiProvider {
   name: string;
+  code: CiProviderCode;
   detect(env: Env): boolean;
   /** Path of the repository the pipeline runs for, such as `acme/api`. */
   repository(env: Env): string | null;
@@ -41,6 +43,7 @@ export function isGitHubActions(env: Env): boolean {
 export const CI_PROVIDERS: CiProvider[] = [
   {
     name: 'GitHub Actions',
+    code: CiProviderCode.GitHubActions,
     detect: isGitHubActions,
     repository: (env) => get(env, 'GITHUB_REPOSITORY'),
     // On pull requests GITHUB_REF_NAME is `<number>/merge`; GITHUB_HEAD_REF is the source branch.
@@ -50,6 +53,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'GitLab CI',
+    code: CiProviderCode.GitLabCi,
     detect: (env) => env.GITLAB_CI === 'true',
     repository: (env) => get(env, 'CI_PROJECT_PATH'),
     // CI_COMMIT_BRANCH is unset in merge request pipelines.
@@ -58,6 +62,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'Bitbucket Pipelines',
+    code: CiProviderCode.BitbucketPipelines,
     detect: (env) => Boolean(get(env, 'BITBUCKET_BUILD_NUMBER')),
     repository: (env) => get(env, 'BITBUCKET_REPO_FULL_NAME'),
     branch: (env) => get(env, 'BITBUCKET_BRANCH'),
@@ -65,6 +70,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'Azure Pipelines',
+    code: CiProviderCode.AzurePipelines,
     detect: (env) => env.TF_BUILD?.toLowerCase() === 'true',
     // BUILD_REPOSITORY_NAME is only `repo` for Azure Repos, so use the URI, which has the organization and project.
     repository: (env) => path(env, 'BUILD_REPOSITORY_URI'),
@@ -75,6 +81,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'CircleCI',
+    code: CiProviderCode.CircleCi,
     detect: (env) => env.CIRCLECI === 'true',
     repository: (env) => {
       const owner = get(env, 'CIRCLE_PROJECT_USERNAME');
@@ -86,6 +93,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'Jenkins',
+    code: CiProviderCode.Jenkins,
     detect: (env) => Boolean(get(env, 'JENKINS_URL')),
     repository: (env) => path(env, 'GIT_URL'),
     // Multibranch pipelines set BRANCH_NAME (`PR-12` for pull requests, where CHANGE_BRANCH is the source branch).
@@ -100,6 +108,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'Buildkite',
+    code: CiProviderCode.Buildkite,
     detect: (env) => env.BUILDKITE === 'true',
     repository: (env) => path(env, 'BUILDKITE_REPO'),
     branch: (env) => get(env, 'BUILDKITE_BRANCH'),
@@ -107,6 +116,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'Travis CI',
+    code: CiProviderCode.TravisCi,
     detect: (env) => env.TRAVIS === 'true',
     repository: (env) => get(env, 'TRAVIS_REPO_SLUG'),
     branch: (env) => get(env, 'TRAVIS_PULL_REQUEST_BRANCH') ?? get(env, 'TRAVIS_BRANCH'),
@@ -114,6 +124,7 @@ export const CI_PROVIDERS: CiProvider[] = [
   },
   {
     name: 'AWS CodeBuild',
+    code: CiProviderCode.AwsCodeBuild,
     detect: (env) => Boolean(get(env, 'CODEBUILD_BUILD_ID')),
     repository: (env) => path(env, 'CODEBUILD_SOURCE_REPO_URL'),
     branch: (env) => branchFromRef(get(env, 'CODEBUILD_WEBHOOK_HEAD_REF')),

@@ -3,8 +3,9 @@ import LockFile from '@/libs/lockFile';
 import ApiHelper, { buildRequestBody, ScanBody } from '@/libs/apiClient';
 import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
 import { isCi } from '@/libs/ciProviders';
-import { ComponentType, DependencyGraph, Ecosystem, ROOT_COMPONENT_ID } from '@depradar/schema';
-import { reportFailure, ScanError } from '@/utils/failure';
+import { offerErrorReport } from '@/libs/errorReport';
+import { ComponentType, DependencyGraph, Ecosystem, ROOT_COMPONENT_ID, ScanErrorCode } from '@depradar/schema';
+import { ReportableFailure, reportableFailure, reportFailure, ScanError, UsageError } from '@/utils/failure';
 
 export interface ScanOptions {
   apiKey?: string;
@@ -61,7 +62,7 @@ function resolveProject(given: string | undefined): string | undefined {
   const project = value.trim();
   const segments = project.split('/');
   if (segments.some((segment) => !/^[^\s\\:]+$/.test(segment) || segment === '.' || segment === '..')) {
-    throw new Error(
+    throw new UsageError(
       `Invalid project name "${project}" from ${source}. Use a name such as frontend or apps/web, without leading, ` +
         'trailing or repeated slashes, . or .. segments, whitespace, backslashes or colons.',
     );
@@ -81,13 +82,15 @@ function describePackages({ components, relationships }: DependencyGraph): strin
 
 /**
  * Scans the project in the working directory and uploads the results. Failures are reported as warnings, or as
- * errors with --fail-on-error.
+ * errors with --fail-on-error. After one that kept the scan from being uploaded, offers to send an error report.
  * @returns whether the scan and upload succeeded (a rate-limited upload counts as success), and the process exit
  * code: 1 only when it failed and --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
  */
 export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCode: number }> {
   const failOnError = shouldFailOnError(options);
-  const ok = await run(options, failOnError);
+  // Read here rather than as a commander default, which --help would print.
+  const apiKey = options.apiKey ?? process.env.DEPRADAR_API_KEY ?? '';
+  const { ok, failure } = await run(options, apiKey, failOnError);
   if (!ok && !failOnError) {
     Print.log(
       isCi(process.env)
@@ -96,10 +99,16 @@ export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCod
       LogLevel.warn,
     );
   }
+  if (failure && !options.dryRun) {
+    await offerErrorReport(failure, apiKey);
+  }
   return { ok, exitCode: !ok && failOnError ? 1 : 0 };
 }
 
-async function run(options: ScanOptions, failOnError: boolean): Promise<boolean> {
+/** `failure` is set when the scan failed in a way that is worth an error report. */
+type Outcome = { ok: boolean; failure?: ReportableFailure };
+
+async function run(options: ScanOptions, apiKey: string, failOnError: boolean): Promise<Outcome> {
   try {
     const project = resolveProject(options.project);
     const lockFile = new LockFile();
@@ -117,7 +126,9 @@ async function run(options: ScanOptions, failOnError: boolean): Promise<boolean>
       for (const value of [baseRepository, branch]) {
         if (value instanceof ScanError) reportFailure(value.message, failOnError);
       }
-      return false;
+      const error =
+        typeof baseRepository === 'string' ? ScanErrorCode.BranchNotDetected : ScanErrorCode.RepositoryNotDetected;
+      return { ok: false, failure: { error, packageManager: lockFile.packageManager } };
     }
     // A colon can't appear in a Git host path, so the result can't match a real repository such as a GitLab subgroup.
     const repository = project ? `${baseRepository}:${project}` : baseRepository;
@@ -134,21 +145,19 @@ async function run(options: ScanOptions, failOnError: boolean): Promise<boolean>
       const body = buildRequestBody(result);
       Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
       Print.log(body, LogLevel.info);
-      return true;
+      return { ok: true };
     }
 
-    // Read here rather than as a commander default, which --help would print.
-    const apiKey = options.apiKey ?? process.env.DEPRADAR_API_KEY ?? '';
     const client = new ApiHelper(apiKey, options.apiKey === undefined ? 'environment' : 'option');
     Print.log(`Uploading results for ${repository} (${branch})`, LogLevel.info);
     await client.uploadScanResults(result);
-    return true;
+    return { ok: true };
   } catch (error) {
     if (error instanceof ScanError) {
       reportFailure(error.message, failOnError, error.details);
     } else {
       reportFailure(`Scan failed: ${error instanceof Error ? error.message : error}`, failOnError);
     }
-    return false;
+    return { ok: false, failure: reportableFailure(error) };
   }
 }
