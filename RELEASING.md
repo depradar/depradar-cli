@@ -67,10 +67,11 @@ wait for the schema package to be published.
 ## Releasing the PyPI launcher
 
 [`python/`](python) holds [`depradar-cli`](https://pypi.org/project/depradar-cli/), a small PyPI package that runs the
-latest `depradar` from npm. It has its own version and doesn't need a release when the CLI changes. It is published by
-hand:
+`depradar` npm package of the same version. `uvx` and `pipx` users only get a new CLI once the launcher is released too,
+so do this after every stable CLI release. It is published by hand:
 
-1. Bump `version` in `python/pyproject.toml` and merge it into `main`.
+1. Set `__version__` in `python/src/depradar_cli/__init__.py` to the CLI version, which must already be on npm, and merge
+   it into `main`.
 2. Build and upload it with [uv](https://docs.astral.sh/uv/), using a PyPI API token when asked:
 
    ```bash
