@@ -4,6 +4,7 @@ import { isCi } from './ciProviders';
 import { z } from 'zod';
 import {
   apiErrorSchema,
+  ScanErrorCode,
   SnapshotCreateRequest,
   snapshotCreateRequestSchema,
   snapshotCreateResponseSchema,
@@ -33,7 +34,10 @@ export function buildRequestBody(scan: ScanBody): SnapshotCreateRequest {
 
   const validation = snapshotCreateRequestSchema.safeParse(body);
   if (!validation.success) {
-    throw new ScanError('Scan results failed validation and were not uploaded', z.prettifyError(validation.error));
+    throw new ScanError('Scan results failed validation and were not uploaded', z.prettifyError(validation.error), {
+      error: ScanErrorCode.InvalidResults,
+      packageManager: scan.packageManager,
+    });
   }
   return body;
 }
@@ -56,8 +60,13 @@ function describeStatus(response: Response): string {
   return `${response.status} ${response.statusText}`.trim();
 }
 
+/** The API to send to, without a trailing slash. */
+export function getApiUrl(): string {
+  return (process.env.DEPRADAR_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
+}
+
 export default class ApiClient {
-  private readonly apiUrl = (process.env.DEPRADAR_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
+  private readonly apiUrl = getApiUrl();
 
   constructor(
     private apiKey: string,

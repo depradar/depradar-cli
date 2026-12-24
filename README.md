@@ -82,6 +82,8 @@ npx depradar scan [options]
 - `DEPRADAR_PROJECT`: Project within a monorepo. Ignored when empty. `--project` takes precedence
 - `DEPRADAR_FAIL_ON_ERROR`: Set to `true` or `1` to exit with code 1 when the scan or upload fails, like
   `--fail-on-error`
+- `DEPRADAR_ERROR_REPORTS`: Set to `true` or `1` to send [error reports](#error-reports) without asking, including from
+  CI, or to `false` to never be asked
 
 ### Repository and Branch Detection
 
@@ -162,6 +164,26 @@ unnoticed. If you would rather have failures stop the build, pass `--fail-on-err
 To check what would be sent without uploading, run `npx depradar scan --dry-run`. It prints the request body as JSON,
 checked against the upload schema, and needs no API key. Besides the repository, branch and dependency graph, the body
 names the package manager (npm, pnpm, Yarn or Bun), taken from the lockfile.
+
+### Error Reports
+
+When a scan fails before anything is uploaded, for example because the project has no supported lock file, DepRadar
+doesn't hear about it. In a terminal, the CLI shows a short error report and asks whether to send it. Nothing is sent
+unless you answer `y`, and it asks each time.
+
+In CI there is nobody to ask, so no report is sent unless you set `DEPRADAR_ERROR_REPORTS=true`.
+
+A report contains only:
+
+- an error code, such as `no_lock_file` or `lock_file_unreadable`
+- the package manager, from a fixed list
+- the CI provider, from a fixed list
+- the CLI version
+
+It never contains the error message, file paths, file contents, or repository, branch or package names. It is sent with
+your API key, so it is linked to your team. No report is offered without an API key, in a dry run, or when
+`DEPRADAR_API_URL` points to another server. `errorReportCreateRequestSchema` in
+[`packages/schema`](packages/schema/src/errorReport.ts) defines the format.
 
 For detailed CI/CD setup guides, see our [CI/CD Integration Documentation](https://www.depradar.com/docs/ci-cd).
 
