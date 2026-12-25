@@ -191,6 +191,7 @@ severity and the package, advisory and fixed version of each, and exits 1:
 Found 1 new issue rated high or above
 New issues by severity: 1 critical, 1 medium
   critical: minimist@1.2.0, GHSA-xvch-5gv4-984h, fixed in 1.2.6
+If your default branch has already fixed any of these, update your branch from it and scan again.
 ```
 
 - **New** means not already open on the repository's default branch. An advisory published since the last scan isn't new
