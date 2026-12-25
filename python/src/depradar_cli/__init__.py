@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 # Also the version of the npm package to run, so pinning depradar-cli pins the code that runs.
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # With a version, npx always uses the npm package. A bare `depradar` could match another program of that
 # name in npm's global bin directory, which Python and Node.js often share (such as /usr/local/bin).
