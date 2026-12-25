@@ -8,6 +8,8 @@ import {
   SnapshotCreateRequest,
   snapshotCreateRequestSchema,
   snapshotCreateResponseSchema,
+  SnapshotIssuesResponse,
+  snapshotIssuesResponseSchema,
 } from '@depradar/schema';
 import packageJson from '../../package.json';
 
@@ -40,6 +42,24 @@ export function buildRequestBody(scan: ScanBody): SnapshotCreateRequest {
     });
   }
   return body;
+}
+
+/** A request that failed in a way that may not last. */
+export class RetryableError extends Error {}
+
+/** `snapshotId` is missing when the upload wasn't processed, or the server is too old to send it. */
+export interface Upload {
+  snapshotId?: string;
+  unchanged?: boolean;
+  rateLimited?: boolean;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 function isTimeout(error: unknown): boolean {
@@ -84,9 +104,10 @@ export default class ApiClient {
   /**
    * Uploads the scan results. A rate-limited upload is not an error: the server received it and DepRadar already
    * has a recent snapshot.
+   * @returns what is needed to ask for the snapshot's issues.
    * @throws ScanError if the results could not be uploaded.
    */
-  async uploadScanResults(scan: ScanBody): Promise<void> {
+  async uploadScanResults(scan: ScanBody): Promise<Upload> {
     const body = buildRequestBody(scan);
 
     const url = `${this.apiUrl}/v1/snapshots`;
@@ -101,11 +122,53 @@ export default class ApiClient {
     const result = snapshotCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
     if (result.success && result.data.rateLimited) {
       Print.log(result.data.message, LogLevel.warn);
-      return;
+      return { rateLimited: true };
     }
 
     const resultsUrl = (result.success && result.data.url) || this.appUrl();
     Print.log(`Scan results uploaded successfully, view them now at ${resultsUrl}`, LogLevel.info);
+    return result.success ? { snapshotId: result.data.id, unchanged: result.data.unchanged } : {};
+  }
+
+  /**
+   * Asks once for the issues in an uploaded snapshot.
+   * @throws RetryableError when asking again might work, or ScanError when it won't.
+   */
+  async getSnapshotIssues(
+    snapshotId: string,
+    query: Record<string, string>,
+    timeoutMs: number,
+  ): Promise<SnapshotIssuesResponse> {
+    const url = `${this.apiUrl}/v1/snapshots/${encodeURIComponent(snapshotId)}/issues?${new URLSearchParams(query)}`;
+    Print.log({ url }, LogLevel.verbose);
+
+    let response: Response;
+    let body: unknown;
+    try {
+      response = await fetch(url, {
+        headers: { Authorization: `Bearer ${this.apiKey}` },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const text = await response.text();
+      body = parseJson(text);
+    } catch (error) {
+      throw new RetryableError(
+        isTimeout(error) ? 'the DepRadar API did not answer in time' : describeRequestError(error, this.apiUrl),
+      );
+    }
+
+    if (response.status >= 500) throw new RetryableError(`the DepRadar API returned ${describeStatus(response)}`);
+    if (!response.ok) {
+      const error = apiErrorSchema.safeParse(body);
+      throw new ScanError(
+        error.success ? error.data.error.message : `the DepRadar API returned ${describeStatus(response)}`,
+      );
+    }
+    const result = snapshotIssuesResponseSchema.safeParse(body);
+    if (!result.success) {
+      throw new ScanError('the DepRadar API gave an answer this version of the CLI does not understand');
+    }
+    return result.data;
   }
 
   /** POSTs the body, retrying once after a network error, timeout or 5xx. Returns the last response. */

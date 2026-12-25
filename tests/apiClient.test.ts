@@ -188,7 +188,7 @@ describe('ApiClient', () => {
     it('retries a network error', async () => {
       const fetchMock = mockFetchSequence(networkError(), json({ message: 'ok' }));
 
-      expect(await uploadWithRetry()).toBeUndefined();
+      expect(await uploadWithRetry()).not.toBeInstanceOf(Error);
       expect(info).toHaveBeenCalledWith(expect.stringContaining('Scan results uploaded successfully'));
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
@@ -207,7 +207,7 @@ describe('ApiClient', () => {
     it('retries a timeout', async () => {
       const fetchMock = mockFetchSequence(timeoutError(), json({ message: 'ok' }));
 
-      expect(await uploadWithRetry()).toBeUndefined();
+      expect(await uploadWithRetry()).not.toBeInstanceOf(Error);
       expect(info).toHaveBeenCalledWith(expect.stringContaining('Scan results uploaded successfully'));
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });

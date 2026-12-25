@@ -68,6 +68,9 @@ npx depradar scan [options]
 - `-d, --dry-run`: Run the scan and print the request body without uploading it. Needs no API key
 - `--fail-on-error`: Exit with code 1 when the scan or upload fails, instead of warning and exiting 0 (see
   [CI/CD Integration](#cicd-integration))
+- `--fail-on <severity>`: Exit with code 1 when the change adds an issue of this severity or above: `low`, `medium`,
+  `high` or `critical` (see [Failing a Build on Vulnerabilities](#failing-a-build-on-vulnerabilities))
+- `--fail-on-existing`: With `--fail-on`, also count issues that were already there
 - `-v, --version`: Show version information
 - `--verbose`: Enable verbose logging
 
@@ -82,6 +85,9 @@ npx depradar scan [options]
 - `DEPRADAR_PROJECT`: Project within a monorepo. Ignored when empty. `--project` takes precedence
 - `DEPRADAR_FAIL_ON_ERROR`: Set to `true` or `1` to exit with code 1 when the scan or upload fails, like
   `--fail-on-error`
+- `DEPRADAR_FAIL_ON`: A severity to fail the build on, like `--fail-on`, which takes precedence. Ignored when empty
+- `DEPRADAR_FAIL_ON_EXISTING`: Set to `true` or `1` to also count issues that were already there, like
+  `--fail-on-existing`. Does nothing without a severity
 - `DEPRADAR_ERROR_REPORTS`: Set to `true` or `1` to send [error reports](#error-reports) without asking, including from
   CI, or to `false` to never be asked
 
@@ -144,7 +150,7 @@ For CI/CD environments, simply set the API key as a secure environment variable:
 npx depradar scan
 ```
 
-By default the scan never fails your build. If something goes wrong, it prints a one-line warning naming the cause
+By default the scan never fails your build. If something goes wrong with it, it prints a one-line warning naming the cause
 and exits 0, so a DepRadar problem doesn't block a deploy. This covers the API being unreachable or not answering,
 server errors, an API key that isn't recognised (`API key not recognised: check the DEPRADAR_API_KEY secret`), plan
 limits on repositories and branches, a missing API key, and local problems such as a missing lock file or a repository
@@ -164,6 +170,40 @@ unnoticed. If you would rather have failures stop the build, pass `--fail-on-err
 To check what would be sent without uploading, run `npx depradar scan --dry-run`. It prints the request body as JSON,
 checked against the upload schema, and needs no API key. Besides the repository, branch and dependency graph, the body
 names the package manager (npm, pnpm, Yarn or Bun), taken from the lockfile.
+
+### Failing a Build on Vulnerabilities
+
+This is off unless you ask for it, and works on every plan:
+
+| Command | Fails when |
+| --- | --- |
+| `npx depradar scan` | Never on vulnerabilities |
+| `npx depradar scan --fail-on high` | The change adds an issue rated high or above |
+| `npx depradar scan --fail-on high --fail-on-existing` | The branch has any open issue rated high or above |
+
+`--fail-on` alone suits pull requests, because existing issues don't block unrelated work. Adding `--fail-on-existing`
+suits a release branch that is about to be deployed.
+
+After the upload, the CLI waits for DepRadar to check the packages. If any issue counts, it prints how many there are by
+severity and the package, advisory and fixed version of each, and exits 1:
+
+```
+Found 1 new issue rated high or above
+New issues by severity: 1 critical, 1 medium
+  critical: minimist@1.2.0, GHSA-xvch-5gv4-984h, fixed in 1.2.6
+```
+
+- **New** means not already open on the repository's default branch. An advisory published since the last scan isn't new
+  if the default branch has the same package version. An issue the default branch has fixed but yours hasn't is, so
+  update your branch. The default branch itself is compared with its previous scan.
+- With no default branch results to compare with, the scan prints a warning and passes. Scan the default branch first.
+- Each severity includes everything above it. Malicious packages rank above critical, so every severity includes them.
+- Unscored advisories only count with `--fail-on low`. The severity counts always show them.
+- Advisories your team has accepted for the repository don't count.
+- If the check isn't finished within 2 minutes, DepRadar can't be reached or the upload is rate limited, the scan prints
+  a warning and passes. With `--fail-on-error` it exits 1 instead.
+- If only some packages couldn't be checked, the CLI says how many, and the result covers the rest.
+- A severity that isn't one of the four exits 1 without uploading, so that a typo doesn't look like a pass.
 
 ### Error Reports
 
