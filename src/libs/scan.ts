@@ -5,6 +5,7 @@ import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDete
 import { isCi } from '@/libs/ciProviders';
 import { offerErrorReport } from '@/libs/errorReport';
 import { ComponentType, DependencyGraph, Ecosystem, ROOT_COMPONENT_ID, ScanErrorCode } from '@depradar/schema';
+import { checkVulnerabilities, resolveGate, VulnerabilityGate } from '@/libs/vulnerabilityGate';
 import { ReportableFailure, reportableFailure, reportFailure, ScanError, UsageError } from '@/utils/failure';
 
 export interface ScanOptions {
@@ -14,6 +15,8 @@ export interface ScanOptions {
   project?: string;
   dryRun?: boolean;
   failOnError?: boolean;
+  failOn?: string;
+  failOnExisting?: boolean;
 }
 
 /** Whether a failed scan should fail the build, from --fail-on-error or DEPRADAR_FAIL_ON_ERROR (`true` or `1`). */
@@ -83,14 +86,25 @@ function describePackages({ components, relationships }: DependencyGraph): strin
 /**
  * Scans the project in the working directory and uploads the results. Failures are reported as warnings, or as
  * errors with --fail-on-error. After one that kept the scan from being uploaded, offers to send an error report.
+ * With --fail-on, then waits for DepRadar to check the packages and fails on the issues it covers.
  * @returns whether the scan and upload succeeded (a rate-limited upload counts as success), and the process exit
- * code: 1 only when it failed and --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
+ * code. It is 1 when --fail-on finds issues or its value is wrong, or when the scan or that check couldn't be done and
+ * --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
  */
 export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCode: number }> {
   const failOnError = shouldFailOnError(options);
   // Read here rather than as a commander default, which --help would print.
   const apiKey = options.apiKey ?? process.env.DEPRADAR_API_KEY ?? '';
-  const { ok, failure } = await run(options, apiKey, failOnError);
+  let gate: VulnerabilityGate | undefined;
+  try {
+    gate = resolveGate(options);
+  } catch (error) {
+    // Never a warning: a mistyped --fail-on would otherwise look like a build that passed it.
+    reportFailure(error instanceof Error ? error.message : String(error), true);
+    return { ok: false, exitCode: 1 };
+  }
+
+  const { ok, failure, gateResult } = await run(options, apiKey, failOnError, gate);
   if (!ok && !failOnError) {
     Print.log(
       isCi(process.env)
@@ -98,17 +112,28 @@ export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCod
         : 'Scan results were not uploaded.',
       LogLevel.warn,
     );
+    if (gate) Print.log('Vulnerabilities were not checked, so --fail-on had no effect.', LogLevel.warn);
   }
   if (failure && !options.dryRun) {
     await offerErrorReport(failure, apiKey);
   }
-  return { ok, exitCode: !ok && failOnError ? 1 : 0 };
+  const failed = gateResult === 'failed' || (failOnError && (!ok || gateResult === 'unavailable'));
+  return { ok, exitCode: failed ? 1 : 0 };
 }
 
 /** `failure` is set when the scan failed in a way that is worth an error report. */
-type Outcome = { ok: boolean; failure?: ReportableFailure };
+type Outcome = {
+  ok: boolean;
+  failure?: ReportableFailure;
+  gateResult?: Awaited<ReturnType<typeof checkVulnerabilities>>;
+};
 
-async function run(options: ScanOptions, apiKey: string, failOnError: boolean): Promise<Outcome> {
+async function run(
+  options: ScanOptions,
+  apiKey: string,
+  failOnError: boolean,
+  gate: VulnerabilityGate | undefined,
+): Promise<Outcome> {
   try {
     const project = resolveProject(options.project);
     const lockFile = new LockFile();
@@ -145,13 +170,14 @@ async function run(options: ScanOptions, apiKey: string, failOnError: boolean): 
       const body = buildRequestBody(result);
       Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
       Print.log(body, LogLevel.info);
+      if (gate) Print.log('Dry run: vulnerabilities are not checked, so --fail-on has no effect', LogLevel.info);
       return { ok: true };
     }
 
     const client = new ApiHelper(apiKey, options.apiKey === undefined ? 'environment' : 'option');
     Print.log(`Uploading results for ${repository} (${branch})`, LogLevel.info);
-    await client.uploadScanResults(result);
-    return { ok: true };
+    const upload = await client.uploadScanResults(result);
+    return { ok: true, gateResult: gate && (await checkVulnerabilities(client, upload, gate, failOnError)) };
   } catch (error) {
     if (error instanceof ScanError) {
       reportFailure(error.message, failOnError, error.details);

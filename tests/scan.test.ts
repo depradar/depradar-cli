@@ -27,6 +27,7 @@ describe('scan', () => {
   beforeEach(() => {
     delete process.env.DEPRADAR_PROJECT;
     delete process.env.DEPRADAR_FAIL_ON_ERROR;
+    delete process.env.DEPRADAR_FAIL_ON;
     delete process.env.GITHUB_ACTIONS;
     mockCi('true');
     process.chdir(fixture);

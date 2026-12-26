@@ -5,7 +5,7 @@ project's dependencies and reports them to your DepRadar dashboard.
 
 This package is a small launcher. It uses `npx` to download and run the same version of the
 [`depradar`](https://www.npmjs.com/package/depradar) npm package, so it needs **Node.js 22.12 or later**. For example,
-`depradar-cli` 0.2.0 always runs `depradar` 0.2.0.
+`depradar-cli` 0.3.0 always runs `depradar` 0.3.0.
 
 DepRadar currently scans npm, pnpm, Yarn and Bun lockfiles. It doesn't scan Python dependencies yet.
 
@@ -19,7 +19,7 @@ uvx depradar-cli scan
 Or install it with `pipx install depradar-cli` and run `depradar-cli scan`. All arguments are passed to the CLI. See
 the [CLI documentation](https://github.com/depradar/depradar-cli#usage) for the options.
 
-To run the same version every time, such as in CI, pin it: `uvx depradar-cli@0.2.0 scan`.
+To run the same version every time, such as in CI, pin it: `uvx depradar-cli@0.3.0 scan`.
 
 The `depradar` package on PyPI is a different project and isn't connected to DepRadar.
 

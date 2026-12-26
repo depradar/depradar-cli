@@ -136,7 +136,7 @@ describe('scan exit code', () => {
 
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
-    for (const name of ['DEPRADAR_API_KEY', 'DEPRADAR_PROJECT', 'DEPRADAR_FAIL_ON_ERROR', 'GITHUB_ACTIONS']) {
+    for (const name of ['DEPRADAR_API_KEY', 'DEPRADAR_PROJECT', 'DEPRADAR_FAIL_ON_ERROR', 'DEPRADAR_FAIL_ON', 'GITHUB_ACTIONS']) {
       delete process.env[name];
     }
     process.chdir(fixture);

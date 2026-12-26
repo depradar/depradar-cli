@@ -15,7 +15,8 @@ const body: SnapshotCreateRequest = snapshotCreateRequestSchema.parse(input);
 ## Compatibility
 
 Released CLI versions keep running in CI pipelines indefinitely, so the request schema only changes in
-backwards-compatible ways: new fields are optional, and existing fields are never removed or tightened.
+backwards-compatible ways: new fields are optional, and existing fields are never removed or tightened. Responses can gain
+fields too, so ignore ones you don't know.
 
 Every non-2xx response matches `apiErrorSchema`: `{ "error": { "code": "...", "message": "..." } }`. Programs should
 branch on `code`, which never changes once released; new codes may be added.

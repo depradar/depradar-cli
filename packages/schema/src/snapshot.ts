@@ -63,10 +63,15 @@ export const snapshotCreateRequestSchema = z
  * stored, 200 when the graph was unchanged or the ingest was rate limited.
  * `rateLimited` is set when the snapshot was received but not processed
  * because an anti-abuse ingest ceiling was hit. `url` links to the reported
- * branch's results in the DepRadar app.
+ * branch's results in the DepRadar app. `id` is the snapshot that holds the
+ * uploaded graph, for `GET /v1/snapshots/{id}/issues`: it is left out when the
+ * upload wasn't processed, and by servers without that endpoint. `unchanged` is
+ * set when the branch's latest snapshot already had the graph.
  */
 export const snapshotCreateResponseSchema = z.object({
   message: z.string(),
+  id: z.string().optional(),
+  unchanged: z.boolean().optional(),
   rateLimited: z.boolean().optional(),
   url: z.url().optional(),
 });
