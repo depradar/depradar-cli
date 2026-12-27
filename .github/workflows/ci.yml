@@ -1,11 +1,12 @@
-# Checks every pull request into main. release.yml also calls this workflow, so nothing is
-# published without passing the same checks.
+# Checks every pull request into main, once it is out of draft. release.yml also calls this workflow,
+# so nothing is published without passing the same checks.
 
 name: CI
 
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
 
 permissions:
@@ -19,6 +20,7 @@ concurrency:
 jobs:
   lint:
     name: Lint and typecheck
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -35,6 +37,7 @@ jobs:
 
   test:
     name: Test (Node ${{ matrix.node-version }})
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -52,6 +55,7 @@ jobs:
 
   build:
     name: Build and package
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

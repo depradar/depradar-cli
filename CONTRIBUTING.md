@@ -55,7 +55,8 @@ by a blank line and more detail if the change needs it.
 
 CI runs lint, typecheck, the tests on every supported Node.js version and a build, and the
 [DCO app](https://github.com/apps/dco) checks that every commit is signed off. A pull request can be merged once these
-pass and a maintainer has approved it.
+pass and a maintainer has approved it. CI doesn't run on draft pull requests, only once they are marked ready for
+review.
 
 ## Developer Certificate of Origin
 
