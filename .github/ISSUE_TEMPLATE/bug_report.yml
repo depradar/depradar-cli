@@ -48,9 +48,7 @@ body:
     id: node-version
     attributes:
       label: Node.js version
-      description: Output of `node --version`.
-    validations:
-      required: true
+      description: Output of `node --version`. Leave empty if you run the CLI without Node.js.
   - type: input
     id: os
     attributes:
@@ -69,6 +67,10 @@ body:
         - yarn.lock (Yarn)
         - pnpm-lock.yaml (pnpm)
         - bun.lock (Bun)
+        - uv.lock (uv)
+        - poetry.lock (Poetry)
+        - pylock.toml
+        - requirements.txt or other requirements files
         - Other
     validations:
       required: true
