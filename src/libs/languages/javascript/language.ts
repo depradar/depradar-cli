@@ -2,6 +2,7 @@ import { Ecosystem, PackageManager, RuntimeName } from '@depradar/schema';
 import LockFile from '.';
 import { LanguageModule } from '../types';
 import { LOCK_FILE_PRIORITY } from './constants';
+import { findCoveredFolders, readManifest } from './manifest';
 
 const LABELS: Partial<Record<PackageManager, string>> = {
   [PackageManager.Npm]: 'npm',
@@ -26,5 +27,20 @@ export const javascript: LanguageModule = {
         unresolved: [],
       },
     };
+  },
+  covers(dir) {
+    try {
+      return findCoveredFolders(dir);
+    } catch {
+      return undefined;
+    }
+  },
+  declaresDependencies(dir) {
+    try {
+      const { dependencies, devDependencies, optionalDependencies } = readManifest(dir) ?? {};
+      return [dependencies, devDependencies, optionalDependencies].some((group) => Object.keys(group ?? {}).length > 0);
+    } catch {
+      return false;
+    }
   },
 };

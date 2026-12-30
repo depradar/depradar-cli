@@ -14,6 +14,13 @@ export interface LanguageModule {
    * @throws LockFileError when it can't be read.
    */
   read(dir: string): LanguageRead;
+  /**
+   * The folders whose dependencies are in the lockfile of `dir`, such as the members of a workspace, relative to it and
+   * with forward slashes. Undefined when that can't be told.
+   */
+  covers(dir: string): ReadonlySet<string> | undefined;
+  /** Whether the manifest in `dir` asks for any packages. */
+  declaresDependencies(dir: string): boolean;
 }
 
 export interface LanguageRead {

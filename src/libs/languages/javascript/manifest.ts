@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { parse as parseYaml } from 'yaml';
 import { RelationshipType } from '@depradar/schema';
 
 /** The dependency fields of a package.json, as most lockfiles also record them for each package. */
@@ -79,11 +80,12 @@ export type Workspace = {
   manifest: PackageManifest;
 };
 
+const workspacePatterns = ({ workspaces }: PackageManifest): string[] =>
+  Array.isArray(workspaces) ? workspaces : (workspaces?.packages ?? []);
+
 /** The root package and every workspace package declared by its `workspaces` field. */
 export function readWorkspaces(projectDir: string, rootManifest: PackageManifest): Workspace[] {
-  const patterns = Array.isArray(rootManifest.workspaces)
-    ? rootManifest.workspaces
-    : (rootManifest.workspaces?.packages ?? []);
+  const patterns = workspacePatterns(rootManifest);
 
   const workspaces: Workspace[] = [{ path: '', manifest: rootManifest }];
   for (const dir of findWorkspaceDirs(projectDir, patterns)) {
@@ -91,6 +93,32 @@ export function readWorkspaces(projectDir: string, rootManifest: PackageManifest
     if (manifest) workspaces.push({ path: dir, manifest });
   }
   return workspaces;
+}
+
+const PNPM_WORKSPACE_FILE = 'pnpm-workspace.yaml';
+
+/**
+ * The workspace packages of the project in `projectDir`, and the folders they or the project install by path. Undefined
+ * without a package.json, which leaves nothing to tell them from.
+ */
+export function findCoveredFolders(projectDir: string): Set<string> | undefined {
+  const manifest = readManifest(projectDir);
+  if (!manifest) return undefined;
+  const pnpmFile = path.join(projectDir, PNPM_WORKSPACE_FILE);
+  const pnpm = fs.existsSync(pnpmFile)
+    ? (parseYaml(fs.readFileSync(pnpmFile, 'utf8')) as { packages?: string[] } | null)
+    : undefined;
+  const members = findWorkspaceDirs(projectDir, [...workspacePatterns(manifest), ...(pnpm?.packages ?? [])]);
+
+  const covered = new Set(members);
+  for (const member of ['', ...members]) {
+    const fields = member === '' ? manifest : (readManifest(path.join(projectDir, member)) ?? {});
+    for (const { range } of declaredDependencies(fields, { includeDev: true })) {
+      const folder = /^(?:file|link|portal):(?!\/\/)([^#:]+)/.exec(range)?.[1];
+      if (folder) covered.add(path.posix.join(member, folder).replace(/\/$/, ''));
+    }
+  }
+  return covered;
 }
 
 const IGNORED_DIRS = new Set(['node_modules', '.git']);

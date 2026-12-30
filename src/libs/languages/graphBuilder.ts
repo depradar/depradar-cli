@@ -35,11 +35,12 @@ export class GraphBuilder {
 
   /**
    * Adds a package (once) and returns its id. The version of a package installed from a URL is that
-   * URL, so credentials are removed here, before they can reach the graph or the API.
+   * URL, so credentials are removed here, before they can reach the graph or the API. So are the
+   * folders of a package installed from a file on this machine.
    */
   addPackage(rawName: string, rawVersion: string): string {
     const name = stripUrlCredentials(rawName);
-    const version = stripUrlCredentials(rawVersion);
+    const version = stripUrlCredentials(rawVersion).replace(/^file:.*[\\/]/, 'file:');
     const id = packageId(name, version);
     if (!this.packages.has(id)) {
       this.packages.set(id, { id, name, version });

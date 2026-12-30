@@ -29,18 +29,21 @@ interface PythonRead {
   requiresPython?: string;
   knows?: GraphKnowledge;
   unresolved?: UnresolvedPackage[];
+  /** Folders of code from the repository that it installs, relative to the project. */
+  folders: string[];
+  /** What couldn't be read, for people. */
+  warnings?: string[];
 }
 
 const EVERYTHING: GraphKnowledge = { direct: true, links: true, devDependencies: true, complete: true };
 
 /** Files of the project that hold requirements, relative to `dir`. */
 function listRequirementsFiles(dir: string): string[] {
+  // Follows links, because Git lists a linked file like any other
+  const kindOf = (file: string) => fs.statSync(path.join(dir, file), { throwIfNoEntry: false });
   const list = (folder: string) =>
-    fs.existsSync(path.join(dir, folder))
-      ? fs
-          .readdirSync(path.join(dir, folder), { withFileTypes: true })
-          .filter((entry) => entry.isFile())
-          .map((entry) => entry.name)
+    kindOf(folder)?.isDirectory()
+      ? fs.readdirSync(path.join(dir, folder)).filter((name) => kindOf(path.join(folder, name))?.isFile())
       : [];
   return [
     ...list('').filter((name) => requirementsProjectFolder('', name) !== undefined),
@@ -59,7 +62,7 @@ function readPackages(dir: string): PythonRead {
     const pyproject = readPyproject(dir);
     return {
       requiresPython: pyproject?.requiresPython,
-      graph: readPoetryLock(dir, pyproject),
+      ...readPoetryLock(dir, pyproject),
       packageManager: PackageManager.Poetry,
       label: 'Poetry',
       source: POETRY_LOCK_FILE,
@@ -68,9 +71,9 @@ function readPackages(dir: string): PythonRead {
   }
   const pylocks = fs.readdirSync(dir).filter(isPylockFile).sort();
   if (pylocks.length > 0) {
-    const { graph, links } = readPylocks(dir, pylocks);
+    const { links, ...read } = readPylocks(dir, pylocks);
     return {
-      graph,
+      ...read,
       packageManager: PackageManager.Pip,
       label: 'pip',
       source: pylocks.join(', '),
@@ -86,6 +89,17 @@ function readPackages(dir: string): PythonRead {
   };
 }
 
+/** Never throws: a version is nice to have, and the packages have been read by now. */
+function detectVersion(dir: string, requiresPython: string | undefined): string | undefined {
+  try {
+    return detectPythonVersion(dir, requiresPython ?? readPyproject(dir)?.requiresPython);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : error;
+    Print.log(`Could not detect the Python version: ${message}`, LogLevel.verbose);
+    return undefined;
+  }
+}
+
 export const python: LanguageModule = {
   ecosystem: Ecosystem.PyPI,
   projectFolder(folder, name) {
@@ -95,9 +109,10 @@ export const python: LanguageModule = {
   read(dir) {
     try {
       const read = readPackages(dir);
-      const { graph, packageManager, label, source, knows = EVERYTHING, unresolved = [] } = read;
+      const { graph, packageManager, label, source, knows = EVERYTHING, unresolved = [], warnings = [] } = read;
+      for (const warning of warnings) Print.log(warning, LogLevel.warn);
       Print.log(`Read ${graph.packages.length} Python packages from ${source}`, LogLevel.verbose);
-      const version = detectPythonVersion(dir, read.requiresPython ?? readPyproject(dir)?.requiresPython);
+      const version = detectVersion(dir, read.requiresPython);
       return {
         label,
         graph: {
@@ -115,6 +130,20 @@ export const python: LanguageModule = {
         { error: ScanErrorCode.LockFileUnreadable },
         { cause: error },
       );
+    }
+  },
+  covers(dir) {
+    try {
+      return new Set(readPackages(dir).folders.map((folder) => path.posix.normalize(folder).replace(/\/$/, '')));
+    } catch {
+      return undefined;
+    }
+  },
+  declaresDependencies(dir) {
+    try {
+      return (readPyproject(dir)?.dependencies.length ?? 0) > 0;
+    } catch {
+      return false;
     }
   },
 };

@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { LanguageGraph, RelationshipType, ROOT_PACKAGE_ID } from '@depradar/schema';
 import { python } from '@/libs/languages/python/language';
@@ -38,6 +39,7 @@ function reachable(graph: LanguageGraph): Set<string> {
   return seen;
 }
 
+const POETRY_METADATA = '\n[metadata]\nlock-version = "2.1"\n';
 const COMPLETE = { direct: true, links: true, devDependencies: true, complete: true };
 
 describe('uv.lock', () => {
@@ -87,7 +89,8 @@ describe('poetry.lock', () => {
     const names = ['django', 'boto3', 'pytest', 'black', 'click'];
     const { graph: read } = python.read(
       tempProject({
-        'poetry.lock': names.map((name) => `[[package]]\nname = "${name}"\nversion = "1"\n`).join('\n'),
+        'poetry.lock':
+          names.map((name) => `[[package]]\nname = "${name}"\nversion = "1"\n`).join('\n') + POETRY_METADATA,
         'pyproject.toml': [
           '[tool.poetry.dependencies]',
           'python = "^3.12"',
@@ -162,6 +165,133 @@ describe('requirements files', () => {
     expect(python.read(dir).graph.packages.map(({ id }) => id)).toEqual(['requests@2.32.3']);
   });
 
+  it('leaves out constraints files in a requirements folder', () => {
+    const dir = tempProject({
+      'requirements.txt': 'flask==3.0.0\n    # via -r requirements.in\n',
+      'requirements/constraints.txt': 'urllib3==1.26.0\n',
+    });
+    const { graph } = python.read(dir);
+    expect(graph.packages.map(({ id }) => id)).toEqual(['flask@3.0.0']);
+    expect(graph.knows).toEqual(COMPLETE);
+  });
+
+  it('counts a package that a name outside the files asks for as the project, as uv export writes it', () => {
+    const dir = tempProject({
+      'requirements.txt': '-e .\nflask==3.0.0\n    # via shop\nclick==8.1.0\n    # via\n    #   flask\n    #   shop\n',
+    });
+    const { graph } = python.read(dir);
+    expect(direct(graph, RelationshipType.Dependency)).toEqual(['click', 'flask']);
+    expect(childrenOf(graph, 'flask')).toEqual(['click']);
+    expect(graph.knows).toEqual(COMPLETE);
+  });
+
+  describe('files written by other tools', () => {
+    const text = 'flask==3.0.0\r\nrequests==2.31.0\r\n';
+    const utf16 = Buffer.from(`\uFEFF${text}`, 'utf16le');
+    it.each([
+      ['UTF-16, as PowerShell writes', utf16],
+      ['big-endian UTF-16', Buffer.from(utf16).swap16()],
+      ['UTF-8 with a byte order mark', Buffer.from(`\uFEFF${text}`)],
+    ])('reads %s', (_, content) => {
+      const dir = tempProject();
+      fs.writeFileSync(path.join(dir, 'requirements.txt'), content);
+      expect(python.read(dir).graph.packages.map(({ id }) => id)).toEqual(['flask@3.0.0', 'requests@2.31.0']);
+    });
+
+    it('refuses what is not text', () => {
+      const dir = tempProject({ 'requirements.txt': 'f\0l\0a\0s\0k\0' });
+      expect(() => python.read(dir)).toThrow('requirements.txt is not a text file');
+    });
+  });
+
+  describe('packages installed from somewhere else', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => jest.restoreAllMocks());
+    const warnings = () => warn.mock.calls.map(([line]) => line);
+    const readText = (text: string) =>
+      python.read(tempProject({ 'requirements.txt': `flask==3.0.0\n    # via -r requirements.in\n${text}\n` })).graph;
+
+    it.each([
+      ['-e git+https://github.com/acme/lib.git@v1#egg=acme-lib', 'git+https://github.com/acme/lib.git@v1'],
+      ['acme-lib @ git+ssh://git@github.com/acme/lib.git', 'git+ssh://git@github.com/acme/lib.git'],
+      ['https://user:secret@example.com/lib.zip?token=secret#egg=acme_lib', 'https://example.com/lib.zip'],
+    ])('lists %s without a version', (text, range) => {
+      const graph = readText(`${text}\n    # via -r requirements.in`);
+      expect(graph.unresolved).toEqual([{ name: 'acme-lib', range, type: 'dependency' }]);
+      expect(graph.packages.map(({ id }) => id)).toEqual(['flask@3.0.0']);
+      expect(graph.knows).toEqual(COMPLETE);
+      expect(warnings()).toEqual([]);
+    });
+
+    it.each([
+      './wheels/acme_lib-1.2.0-py3-none-any.whl',
+      'https://example.com/acme_lib-1.2.0.tar.gz',
+      'acme-lib @ file:///home/me/acme_lib-1.2.0-cp312-cp312-manylinux_2_17_x86_64.whl --hash=sha256:00',
+    ])('takes the version of %s from its name', (text) => {
+      expect(readText(text).packages.map(({ id }) => id)).toEqual(['acme-lib@1.2.0', 'flask@3.0.0']);
+    });
+
+    it('never sends a path on this machine', () => {
+      const graph = readText('acme-lib @ file:///home/me/private/lib\n    # via -r requirements.in');
+      expect(graph.unresolved).toEqual([{ name: 'acme-lib', type: 'dependency' }]);
+      expect(JSON.stringify(graph)).not.toMatch(/home|private/);
+    });
+
+    it.each(['-e .', '-e .[dev]', './core', '-e file:../core', '--editable=./core'])(
+      'takes %s for part of the project',
+      (text) => {
+        const graph = readText(text);
+        expect(graph.knows).toEqual(COMPLETE);
+        expect(graph.unresolved).toEqual([]);
+        expect(warnings()).toEqual([]);
+      },
+    );
+
+    it('does not claim to know what the project needs when a file only installs the project', () => {
+      const { graph } = python.read(tempProject({ 'requirements.txt': '-e .\n' }));
+      expect(graph.knows).toMatchObject({ direct: false, complete: false });
+    });
+
+    it.each([
+      ['https://github.com/acme/lib/archive/main.zip', 'requirements.txt: could not read line 3'],
+      ['a==1 \\\n  --hash=x\n%%%\n???', 'requirements.txt: could not read lines 5, 6'],
+      ['-r missing.txt', 'missing.txt could not be read'],
+      ['-r https://user:secret@example.com/base.txt', 'A file requirements.txt includes could not be read'],
+    ])('warns about %j, and does not claim to be complete', (text, warning) => {
+      expect(readText(text).knows.complete).toBe(false);
+      expect(warnings()).toEqual([`${warning}, so packages may be missing`]);
+    });
+
+    it('ignores options', () => {
+      const graph = readText('--index-url https://user:secret@example.com/simple\n--pre\n--find-links ./wheels');
+      expect(graph.knows).toEqual(COMPLETE);
+      expect(warnings()).toEqual([]);
+    });
+  });
+
+  it('follows a link to a file in the repository, but not out of it', () => {
+    const dir = tempProject({ 'repo/.git/HEAD': '', 'repo/shared/base.in': 'a==1\n', 'outside.in': 'b==2\n' });
+    fs.mkdirSync(path.join(dir, 'repo/api'));
+    fs.symlinkSync('../shared/base.in', path.join(dir, 'repo/api/requirements.txt'));
+    expect(python.read(path.join(dir, 'repo/api')).graph.packages.map(({ id }) => id)).toEqual(['a@1']);
+
+    fs.rmSync(path.join(dir, 'repo/api/requirements.txt'));
+    fs.symlinkSync('../../outside.in', path.join(dir, 'repo/api/requirements.txt'));
+    expect(() => python.read(path.join(dir, 'repo/api'))).toThrow('Could not read requirements.txt');
+  });
+
+  it.each([
+    ['an invalid pyproject.toml', { 'pyproject.toml': '[[[' }],
+    ['a file called requirements', { requirements: 'notes' }],
+    ['a folder called .python-version', { '.python-version/x': '' }],
+  ])('are read beside %s', (_, files) => {
+    const { graph } = python.read(tempProject({ 'requirements.txt': 'a==1\n', ...files } as Record<string, string>));
+    expect(graph.packages.map(({ id }) => id)).toEqual(['a@1']);
+  });
+
   it('follows files that include each other, once', () => {
     const dir = tempProject({
       'requirements.txt': '-r shared/base.txt\na==1\n',
@@ -171,6 +301,7 @@ describe('requirements files', () => {
   });
 
   it('does not read files outside the repository', () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
     const dir = tempProject({ 'repo/requirements.txt': '-r ../outside.txt\na==1\n', 'outside.txt': 'b==2\n' });
     expect(python.read(path.join(dir, 'repo')).graph.packages.map(({ id }) => id)).toEqual(['a@1']);
   });
@@ -186,7 +317,56 @@ describe('requirements files', () => {
   });
 });
 
+describe('poetry.lock with code from the repository', () => {
+  const entry = (name: string, body = '') => `[[package]]\nname = "${name}"\nversion = "1"\n${body}\n`;
+  const lock = [
+    entry(
+      'core',
+      '[package.dependencies]\nflask = "*"\nutils = "*"\n[package.source]\ntype = "directory"\nurl = "../core"',
+    ),
+    entry('utils', '[package.dependencies]\nclick = "*"\n[package.source]\ntype = "directory"\nurl = "../utils"'),
+    entry('checks', '[package.dependencies]\npytest = "*"\n[package.source]\ntype = "directory"\nurl = "../checks"'),
+    entry('forked', '[package.source]\ntype = "git"\nurl = "https://github.com/acme/forked.git"'),
+    ...['flask', 'click', 'pytest'].map((name) => entry(name)),
+    POETRY_METADATA,
+  ].join('\n');
+
+  it('leaves it out, and counts what it asks for as asked for by the project', () => {
+    const { graph } = python.read(
+      tempProject({
+        'poetry.lock': lock,
+        'pyproject.toml':
+          '[tool.poetry.dependencies]\ncore = { path = "../core" }\nforked = "*"\n' +
+          '[tool.poetry.group.dev.dependencies]\nchecks = { path = "../checks" }\n',
+      }),
+    );
+    expect(graph.packages.map(({ name }) => name)).toEqual(['click', 'flask', 'forked', 'pytest']);
+    expect(direct(graph, RelationshipType.Dependency)).toEqual(['click', 'flask', 'forked']);
+    expect(direct(graph, RelationshipType.DevDependency)).toEqual(['pytest']);
+  });
+
+  it('leaves it out without a pyproject.toml too', () => {
+    const { graph } = python.read(tempProject({ 'poetry.lock': lock }));
+    expect(graph.packages.map(({ name }) => name)).toEqual(['click', 'flask', 'forked', 'pytest']);
+  });
+});
+
+it.each(['uv.lock', 'poetry.lock', 'pylock.toml'])('refuses an empty %s', (name) => {
+  expect(() => python.read(tempProject({ [name]: '' }))).toThrow(`${name} is empty or incomplete`);
+});
+
 describe('pylock.toml', () => {
+  it('lists what has no version, but not code from the repository', () => {
+    const lock = [
+      'lock-version = "1.0"',
+      '[[packages]]\nname = "shop"\n[packages.directory]\npath = "."',
+      '[[packages]]\nname = "Acme_Lib"\n[packages.vcs]\ntype = "git"\nurl = "https://github.com/acme/lib.git"',
+    ].join('\n');
+    const { graph } = python.read(tempProject({ 'pylock.toml': lock }));
+    expect(graph.packages).toEqual([]);
+    expect(graph.unresolved).toEqual([{ name: 'acme-lib', type: 'dependency' }]);
+  });
+
   it('lists every package, without saying how it got in', () => {
     const { graph } = fixture('pylock');
     expect(graph.packages.map(({ name }) => name)).toEqual([
@@ -231,6 +411,8 @@ describe('project folders', () => {
     ['api', 'pyproject.toml', undefined],
     ['api', 'requirements.in', undefined],
     ['docs', 'myrequirements.txt', undefined],
+    ['requirements', 'constraints.txt', undefined],
+    ['', 'requirements-constraints.txt', undefined],
     ['api', 'notes.txt', undefined],
   ])('%s/%s belongs to %p', (folder, name, expected) => {
     expect(python.projectFolder(folder, name)).toBe(expected);

@@ -1,6 +1,7 @@
 import path from 'path';
 import { RelationshipType } from '@depradar/schema';
 import { DependencyGraph } from '../graphBuilder';
+import { requireHeader } from '../lockFileHeader';
 import { LockedDependency, LockedPackage, linkPackages, RootDependency } from './lockedPackages';
 import { normalizeName } from './names';
 import { asList, asString, asTable, readToml, strings } from './toml';
@@ -16,10 +17,12 @@ const readDependencies = (value: unknown): LockedDependency[] =>
   });
 
 /** Reads uv.lock, which holds the project itself, any workspace members and everything they install. */
-export function readUvLock(dir: string): { graph: DependencyGraph; requiresPython?: string } {
+export function readUvLock(dir: string): { graph: DependencyGraph; folders: string[]; requiresPython?: string } {
   const lock = readToml(path.join(dir, UV_LOCK_FILE), UV_LOCK_FILE);
+  requireHeader(lock.version, 'version', UV_LOCK_FILE);
   const packages: LockedPackage[] = [];
   const roots: RootDependency[] = [];
+  const folders: string[] = [];
 
   for (const item of asList(lock.package)) {
     const entry = asTable(item);
@@ -30,7 +33,9 @@ export function readUvLock(dir: string): { graph: DependencyGraph; requiresPytho
     const extras = Object.entries(asTable(entry['optional-dependencies']));
 
     // The project, workspace members and other code from the repository are not packages it installs
-    if ('virtual' in source || 'editable' in source || 'directory' in source) {
+    const folder = source.virtual ?? source.editable ?? source.directory;
+    if (folder !== undefined) {
+      if (typeof folder === 'string') folders.push(folder);
       const add = (value: LockedDependency[], type: RelationshipType) =>
         roots.push(...value.map((dependency) => ({ ...dependency, type })));
       add(dependencies, RelationshipType.Dependency);
@@ -50,5 +55,5 @@ export function readUvLock(dir: string): { graph: DependencyGraph; requiresPytho
       extras: new Map(extras.map(([extra, value]) => [normalizeName(extra), readDependencies(value)])),
     });
   }
-  return { graph: linkPackages(packages, roots), requiresPython: asString(lock['requires-python']) };
+  return { graph: linkPackages(packages, roots), folders, requiresPython: asString(lock['requires-python']) };
 }

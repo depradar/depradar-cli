@@ -3,6 +3,7 @@ import { RelationshipType } from '@depradar/schema';
 import { LockFileParser } from '../types';
 import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { splitNameAndSpecifier } from '../utils';
+import { requireHeader } from '../../lockFileHeader';
 import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { stripUrlCredentials } from '@/utils/url';
 import { LogLevel, Print } from '@/utils/print';
@@ -59,6 +60,7 @@ export default class PnpmLockParser implements LockFileParser {
   parse(content: string): DependencyGraph {
     assertNoMergeConflicts(content, LOCK_FILE_NAME);
     const lock = readLockDocument(content);
+    requireHeader(lock.lockfileVersion, 'lockfileVersion', LOCK_FILE_NAME);
     const version = Number.parseFloat(String(lock.lockfileVersion));
     if (version >= LATEST_KNOWN_VERSION + 1) {
       Print.log(

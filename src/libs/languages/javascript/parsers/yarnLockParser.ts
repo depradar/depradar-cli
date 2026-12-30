@@ -6,6 +6,7 @@ import { LockFileParser, ParseOptions } from '../types';
 import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, declaredDependencies, PackageManifest, readManifest, readWorkspaces } from '../manifest';
 import { parseNpmAlias, splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
+import { requireHeader } from '../../lockFileHeader';
 import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { LogLevel, Print } from '@/utils/print';
 
@@ -73,6 +74,9 @@ export default class YarnLockParser implements LockFileParser {
   parse(content: string, options: ParseOptions = {}): DependencyGraph {
     assertNoMergeConflicts(content, LOCK_FILE_NAME);
     const lockfile = /^__metadata:/m.test(content) ? readBerryLockfile(content) : readClassicLockfile(content);
+    if (!lockfile.berry && lockfile.packages.length === 0) {
+      requireHeader(/^#\s*yarn lockfile v1\b/m.exec(content), '"yarn lockfile v1" comment', LOCK_FILE_NAME);
+    }
     return new YarnTraversal(lockfile, options.projectDir).run();
   }
 }

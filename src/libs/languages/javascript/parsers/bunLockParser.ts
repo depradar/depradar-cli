@@ -3,6 +3,7 @@ import { LockFileParser } from '../types';
 import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, DependencyFields, declaredDependencies } from '../manifest';
 import { splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
+import { requireHeader } from '../../lockFileHeader';
 import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { LogLevel, Print } from '@/utils/print';
 
@@ -56,6 +57,7 @@ export default class BunLockParser implements LockFileParser {
       });
     }
 
+    requireHeader(lock.lockfileVersion ?? lock.workspaces, 'lockfileVersion', LOCK_FILE_NAME);
     if ((lock.lockfileVersion ?? 0) > LATEST_KNOWN_VERSION) {
       Print.log(
         `${LOCK_FILE_NAME} lockfileVersion ${lock.lockfileVersion} is newer than this version of depradar knows; the results may be incomplete`,
