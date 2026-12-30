@@ -71,7 +71,7 @@ jobs:
           node dist/cli.js --help
       - name: Check bundled licenses
         run: |
-          for pkg in commander zod yaml; do
+          for pkg in commander smol-toml yaml zod; do
             grep -q "^$pkg@" dist/THIRD_PARTY_LICENSES.txt || { echo "$pkg license missing"; exit 1; }
           done
       - name: Check package contents

@@ -52,7 +52,7 @@ describe('LockFile', () => {
 
   it('lists the supported lockfiles when there is none', () => {
     expect(() => new LockFile(tempProject({}))).toThrow(
-      /No lock file found[\s\S]*pnpm-lock.yaml[\s\S]*bun.lock[\s\S]*in a subdirectory/,
+      /No lock file found[\s\S]*pnpm-lock.yaml[\s\S]*bun.lock[\s\S]*uv.lock[\s\S]*root of your repository/,
     );
   });
 

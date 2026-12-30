@@ -18,7 +18,10 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ## Features
 
-- 📊 **Dependency Scanning**: Reads your full dependency tree from your lockfile: npm (`package-lock.json`, `npm-shrinkwrap.json`), pnpm (`pnpm-lock.yaml`), Yarn classic and Yarn 2+ (`yarn.lock`), and Bun (`bun.lock`), including workspaces
+- 📊 **Dependency Scanning**: Reads your full dependency tree from your lockfiles, in every project of a repository:
+  - JavaScript and TypeScript: npm (`package-lock.json`, `npm-shrinkwrap.json`), pnpm (`pnpm-lock.yaml`), Yarn classic
+    and Yarn 2+ (`yarn.lock`), and Bun (`bun.lock`), including workspaces
+  - Python: uv (`uv.lock`), Poetry (`poetry.lock`), `pylock.toml` and requirements files
 - 🔄 **Repository Integration**: Tracks dependencies across different repositories and branches
 - 🔒 **Security Monitoring**: View potential security issues in your dashboard
 - 📈 **Team Visibility**: Share dependency insights with your entire team
@@ -113,7 +116,7 @@ system not listed above. `--dry-run` prints what was detected, and the request b
 
 ### Finding Projects
 
-A project is a folder with its own lockfile. The scan finds every one from the current folder down, uploads the ones that
+A project is a folder with its own lockfile, whatever languages it uses. The scan finds every one from the current folder down, uploads the ones that
 have changed, and shows them together under the repository:
 
 ```
@@ -126,7 +129,8 @@ Not scanned
 See the results at https://app.depradar.com/acme/acme:shop/main
 ```
 
-- A workspace that shares one lockfile is one project.
+- A workspace that shares one lockfile is one project. So is a folder with both a `package-lock.json` and a `uv.lock`.
+- Folders with a `package.json` or `pyproject.toml` but no lockfile are named, because they can't be scanned.
 - It looks at the files Git tracks, and new ones it doesn't ignore. Outside a Git repository it looks through every folder.
 - Folders named `test`, `tests`, `__tests__`, `fixtures`, `__fixtures__`, `testdata`, `example`, `examples`, `vendor`,
   `third_party` and `node_modules` are skipped, with everything below them. To scan one, run the scan from inside it.
@@ -137,10 +141,26 @@ See the results at https://app.depradar.com/acme/acme:shop/main
 If a lockfile can't be read, the scan says so and carries on with the rest. DepRadar keeps the last results for that
 project.
 
-#### Runtime Detection
+### Python Projects
 
-The scan also reports the major Node.js version each project targets, shown under Runtimes & engines in the dashboard.
-It comes from the first of these in the project's folder that names a version:
+A folder is read from the first of these it has: `uv.lock`, `poetry.lock`, `pylock.toml`, then its requirements files
+(`requirements.txt`, `requirements-dev.txt`, `requirements/*.txt` and similar, with any they include).
+
+What a requirements file can tell DepRadar depends on how it was made:
+
+| Kind | Example | Result |
+| --- | --- | --- |
+| Compiled with `pip-compile` or `uv pip compile` | `amqp==5.4.2` with `# via kombu` | Every package, and what brought it in |
+| Exact versions, as from `pip freeze` | `requests==2.32.3` | Every listed package, but not what brought it in |
+| Ranges or no version | `requests>=2.0` | Listed as having no exact version, and not checked |
+
+DepRadar doesn't guess a version it can't see. To have every package checked, lock them with `uv pip compile` or
+`pip-compile`. Files with `dev`, `test`, `lint` or `docs` in their name are read as development dependencies.
+
+### Runtime Detection
+
+The scan also reports the major Node.js version and the Python version each project targets, shown under Runtimes & engines in the dashboard.
+The Node.js version comes from the first of these in the project's folder that names one:
 
 1. `.nvmrc`
 2. `.node-version`
@@ -150,6 +170,8 @@ A project below the root of its Git repository, as in a monorepo, falls back to 
 Versions such as `18.17.0`, `v18`, `lts/hydrogen` and `18.x` are reported as `18`, and a range such as `^18.12 || >=20`
 as the lowest major it allows. Values that name no version, such as `node`, `lts/*` or `system`, are skipped. If no
 version is found, none is reported. `--verbose` shows where the version came from.
+
+The Python version comes from `.python-version`, or else the lowest one `requires-python` allows, such as `3.12`.
 
 ### CI/CD Integration
 
@@ -182,7 +204,8 @@ against the upload schema, and needs no API key. A scan sends:
 
 - the repository and branch, the branch a pull request will be merged into, and the CLI version
 - the path of each project folder, and of the folders skipped by name
-- each project's package manager, Node.js version, and packages with their versions and how they depend on each other
+- each project's package manager, Node.js and Python versions, and packages with their versions and how they depend on
+  each other
 
 It never sends your source code, environment variables or secrets.
 
@@ -274,7 +297,7 @@ Apache License 2.0 two years after its release.
 Versions up to 0.3.0 of the CLI were released under the Apache License 2.0, and versions up to 0.6.0 of
 `@depradar/schema` under the MIT License.
 
-The published CLI bundles a few open source packages (such as commander, zod and yaml). The build writes their
+The published CLI bundles a few open source packages (such as commander, smol-toml, yaml and zod). The build writes their
 licenses to `dist/THIRD_PARTY_LICENSES.txt`, which ships in the npm package.
 
 ## Trademarks

@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { ROOT_PROJECT_PATH } from '@depradar/schema';
+import { Ecosystem, ROOT_PROJECT_PATH } from '@depradar/schema';
 import { findRepositoryRoot } from '@/libs/repositoryRoot';
 import { UsageError } from '@/utils/failure';
 import { LogLevel, Print } from '@/utils/print';
@@ -24,6 +24,12 @@ const SKIPPED_FOLDERS = new Set([
   'node_modules',
 ]);
 
+/** Files that declare dependencies without saying which versions are installed. */
+const MANIFESTS: Readonly<Record<string, Ecosystem>> = {
+  'package.json': Ecosystem.NPM,
+  'pyproject.toml': Ecosystem.PyPI,
+};
+
 const MAX_FILE_LIST_BYTES = 512 * 1024 * 1024;
 
 export interface FoundProject {
@@ -39,6 +45,8 @@ export interface FoundProjects {
   skipped: string[];
   /** Languages the CLI recognises but can't read, with the folders that use them. */
   unsupported: { language: string; paths: string[] }[];
+  /** Folders that declare dependencies but have no lockfile, in them or above. */
+  unlocked: string[];
   /** Whether part of the repository wasn't looked at, so a missing project may still exist. */
   partial: boolean;
 }
@@ -109,22 +117,39 @@ export function findProjects({
   const toPath = (folder: string) => [prefix, folder].filter(Boolean).join('/') || ROOT_PROJECT_PATH;
 
   const found = new Map<string, Set<LanguageModule>>();
-  const unsupported = new Map<string, Set<string>>();
+  const manifests: { folder: string; ecosystem: Ecosystem }[] = [];
+  const unsupported: { language: string; ecosystem?: Ecosystem; folder: string }[] = [];
   for (const file of gitFiles(cwd) ?? walkFiles(cwd)) {
     const slash = file.lastIndexOf('/');
     const name = file.slice(slash + 1);
     const folder = slash === -1 ? '' : file.slice(0, slash);
-    const unread = Object.hasOwn(UNSUPPORTED_PROJECT_FILES, name) ? UNSUPPORTED_PROJECT_FILES[name] : undefined;
-    if (unread && !isSkipped(folder) && !isExcluded(folder)) {
-      unsupported.set(unread.language, (unsupported.get(unread.language) ?? new Set()).add(toPath(folder)));
+    const other = Object.hasOwn(UNSUPPORTED_PROJECT_FILES, name) ? UNSUPPORTED_PROJECT_FILES[name] : undefined;
+    if (other && !isSkipped(folder) && !isExcluded(folder)) {
+      unsupported.push({ ...other, folder });
     }
-    const languages = LANGUAGES.filter((language) => language.isProjectFile(name));
-    // Git still lists a tracked file that has been deleted
-    if (languages.length === 0 || !fs.existsSync(path.join(cwd, file))) continue;
-    const known = found.get(folder) ?? new Set();
-    for (const language of languages) known.add(language);
-    found.set(folder, known);
+    if (Object.hasOwn(MANIFESTS, name) && !isSkipped(folder) && !isExcluded(folder)) {
+      manifests.push({ folder, ecosystem: MANIFESTS[name] });
+    }
+    for (const language of LANGUAGES) {
+      const projectFolder = language.projectFolder(folder, name);
+      // Git still lists a tracked file that has been deleted
+      if (projectFolder === undefined || !fs.existsSync(path.join(cwd, file))) continue;
+      found.set(projectFolder, (found.get(projectFolder) ?? new Set()).add(language));
+    }
   }
+
+  // A Pipfile beside a requirements.txt that was read, say, isn't worth mentioning
+  const unread = new Map<string, Set<string>>();
+  for (const { language, ecosystem, folder } of unsupported) {
+    if ([...(found.get(folder) ?? [])].some((other) => other.ecosystem === ecosystem)) continue;
+    unread.set(language, (unread.get(language) ?? new Set()).add(toPath(folder)));
+  }
+
+  // A workspace member has no lockfile of its own, because the one above covers it
+  const isLocked = (folder: string, ecosystem: Ecosystem): boolean =>
+    [...(found.get(folder) ?? [])].some((language) => language.ecosystem === ecosystem) ||
+    (folder !== '' && isLocked(folder.slice(0, Math.max(folder.lastIndexOf('/'), 0)), ecosystem));
+  const unlocked = manifests.filter(({ folder, ecosystem }) => !isLocked(folder, ecosystem));
 
   const projects: FoundProject[] = [];
   const skipped: string[] = [];
@@ -143,7 +168,8 @@ export function findProjects({
   return {
     projects,
     skipped,
-    unsupported: [...unsupported].map(([language, paths]) => ({ language, paths: [...paths].sort() })),
+    unsupported: [...unread].map(([language, paths]) => ({ language, paths: [...paths].sort() })),
+    unlocked: [...new Set(unlocked.map(({ folder }) => toPath(folder)))].sort(),
     partial: prefix !== '' || excluded.length > 0,
   };
 }

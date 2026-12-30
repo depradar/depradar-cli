@@ -7,7 +7,8 @@ This package is a small launcher. It uses `npx` to download and run the same ver
 [`depradar`](https://www.npmjs.com/package/depradar) npm package, so it needs **Node.js 22.12 or later**. For example,
 `depradar-cli` 0.3.0 always runs `depradar` 0.3.0.
 
-DepRadar currently scans npm, pnpm, Yarn and Bun lockfiles. It doesn't scan Python dependencies yet.
+DepRadar scans Python projects that use uv, Poetry, `pylock.toml` or requirements files, and JavaScript and TypeScript
+projects that use npm, pnpm, Yarn or Bun. One scan covers every project in a repository.
 
 ## Usage
 

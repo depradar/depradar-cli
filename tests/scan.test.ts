@@ -101,7 +101,7 @@ describe('scan', () => {
 
     expect(await scan()).toBe(true);
     expect(api.scan()).toMatchObject({
-      ecosystems: ['npm'],
+      ecosystems: ['npm', 'PyPI'],
       partial: false,
       projects: [{ path: '.', packageCount: 25, graphs: [{ ecosystem: 'npm' }] }],
       skippedPaths: [],
@@ -210,6 +210,20 @@ describe('scan', () => {
     expect(api.uploads().map((upload) => upload.path)).toEqual(['.']);
     expect(printed('warn')).toMatch(/Could not read broken: .*package-lock\.json/);
     expect(printed('info')).toMatch(/broken +not read +0 packages +could not be read/);
+    process.chdir(originalCwd);
+  });
+
+  it('scans a folder with two languages as one project', async () => {
+    const dir = tempProject({ 'requirements.txt': 'requests==2.32.3\nflask>=3\n' });
+    addFixture(dir, NPM);
+    process.chdir(dir);
+    const api = mockApi();
+
+    expect(await scan()).toBe(true);
+    expect(api.scan().projects).toMatchObject([{ path: '.', packageCount: 26 }]);
+    expect(api.uploads()[0].graphs.map(({ ecosystem }) => ecosystem)).toEqual(['npm', 'PyPI']);
+    expect(printed('info')).toMatch(/\(root\) +npm, pip +26 packages +updated/);
+    expect(printed('warn')).toContain("(root): 1 of 27 packages has no exact version, so DepRadar can't check them.");
     process.chdir(originalCwd);
   });
 

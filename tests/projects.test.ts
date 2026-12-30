@@ -97,6 +97,28 @@ describe('findProjects', () => {
     expect(findProjects({ cwd: repo }).unsupported).toEqual([{ language: 'Go', paths: ['services/a', 'services/b'] }]);
   });
 
+  it('finds a folder with several languages once, and requirements folders in their parent', () => {
+    write(repo, ['package-lock.json', 'uv.lock', 'api/requirements/base.txt', 'api/requirements/dev.txt']);
+    const found = findProjects({ cwd: repo });
+    expect(found.projects.map(({ path: at, languages }) => [at, languages.map(({ ecosystem }) => ecosystem)])).toEqual([
+      ['.', ['npm', 'PyPI']],
+      ['api', ['PyPI']],
+    ]);
+  });
+
+  it('does not mention a tool it cannot read beside a file it can', () => {
+    write(repo, ['a/Pipfile', 'a/requirements.txt', 'b/Pipfile']);
+    expect(findProjects({ cwd: repo }).unsupported).toEqual([{ language: 'Python (Pipenv)', paths: ['b'] }]);
+  });
+
+  it('names folders that have no lockfile, but not workspace members or skipped ones', () => {
+    write(repo, ['package.json', 'pnpm-lock.yaml', 'packages/a/package.json', 'requirements.txt'], '');
+    write(repo, ['tools/pyproject.toml', 'libs/x/pyproject.toml', 'examples/y/pyproject.toml'], '');
+    expect(findProjects({ cwd: repo }).unlocked).toEqual([]);
+    fs.rmSync(path.join(repo, 'requirements.txt'));
+    expect(findProjects({ cwd: repo }).unlocked).toEqual(['libs/x', 'tools']);
+  });
+
   it('looks through folders outside a Git repository', () => {
     const dir = tempProject({
       'package-lock.json': NPM_LOCK,

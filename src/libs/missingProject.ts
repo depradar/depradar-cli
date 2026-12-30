@@ -1,28 +1,27 @@
 import fs from 'fs';
 import path from 'path';
-import { ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
+import { Ecosystem, ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
 import { LockFileError } from '@/utils/failure';
 import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY } from './languages/javascript/constants';
+import { POETRY_LOCK_FILE } from './languages/python/poetryLock';
+import { UV_LOCK_FILE } from './languages/python/uvLock';
 
-type UnsupportedProject = { language: string; packageManager: UnsupportedPackageManager };
+const PYPROJECT = 'pyproject.toml';
+const LOCK_FILES = [...LOCK_FILE_PRIORITY, UV_LOCK_FILE, POETRY_LOCK_FILE];
 
-const python = (packageManager: UnsupportedPackageManager): UnsupportedProject => ({
-  language: 'Python',
+type UnsupportedProject = { language: string; packageManager: UnsupportedPackageManager; ecosystem?: Ecosystem };
+
+const python = (tool: string, packageManager: UnsupportedPackageManager): UnsupportedProject => ({
+  language: `Python (${tool})`,
   packageManager,
+  ecosystem: Ecosystem.PyPI,
 });
 
-/**
- * Files that show a project uses something DepRadar doesn't read, most specific first: a Poetry project also has a
- * pyproject.toml, and any Python project can have a requirements.txt.
- */
+/** Files that show a project uses something DepRadar doesn't read. */
 export const UNSUPPORTED_PROJECT_FILES: Readonly<Record<string, UnsupportedProject>> = {
-  'poetry.lock': python(UnsupportedPackageManager.PythonUnknown),
-  'uv.lock': python(UnsupportedPackageManager.PythonUnknown),
-  'pdm.lock': python(UnsupportedPackageManager.Pdm),
-  'Pipfile.lock': python(UnsupportedPackageManager.Pipenv),
-  Pipfile: python(UnsupportedPackageManager.Pipenv),
-  'requirements.txt': python(UnsupportedPackageManager.PythonUnknown),
-  'pyproject.toml': python(UnsupportedPackageManager.PythonUnknown),
+  'pdm.lock': python('PDM', UnsupportedPackageManager.Pdm),
+  'Pipfile.lock': python('Pipenv', UnsupportedPackageManager.Pipenv),
+  Pipfile: python('Pipenv', UnsupportedPackageManager.Pipenv),
   'go.mod': { language: 'Go', packageManager: UnsupportedPackageManager.Go },
   'Cargo.toml': { language: 'Rust', packageManager: UnsupportedPackageManager.Cargo },
   'pom.xml': { language: 'Java', packageManager: UnsupportedPackageManager.Maven },
@@ -43,7 +42,10 @@ function findUnsupportedProject(projectDir: string): (UnsupportedProject & { fil
 /** A project with a package.json is a JavaScript one that has no lock file yet, whatever else is next to it. */
 function detectUnsupportedPackageManager(projectDir: string): UnsupportedPackageManager | undefined {
   if (fs.existsSync(path.join(projectDir, 'package.json'))) return undefined;
-  return findUnsupportedProject(projectDir)?.packageManager;
+  return (
+    findUnsupportedProject(projectDir)?.packageManager ??
+    (fs.existsSync(path.join(projectDir, PYPROJECT)) ? UnsupportedPackageManager.PythonUnknown : undefined)
+  );
 }
 
 /**
@@ -57,7 +59,7 @@ function findLockFileAbove(projectDir: string): { name: string; directory: strin
     const parent = path.dirname(directory);
     if (parent === directory) return undefined;
     directory = parent;
-    const name = LOCK_FILE_PRIORITY.find((candidate) => fs.existsSync(path.join(directory, candidate)));
+    const name = LOCK_FILES.find((candidate) => fs.existsSync(path.join(directory, candidate)));
     if (name) found ??= { name, directory: path.relative(projectDir, directory) };
   }
   return found;
@@ -78,14 +80,19 @@ function nextStep(projectDir: string): string {
     return `This looks like a ${unsupported.language} project (${unsupported.file}), which DepRadar can't scan yet.`;
   }
 
-  return 'If your project is in a subdirectory, run the scan from there.';
+  if (fs.existsSync(path.join(projectDir, PYPROJECT))) {
+    return 'Run `uv lock` or `poetry lock` to create one, and commit it.';
+  }
+
+  return 'Run the scan from the root of your repository.';
 }
 
 /** Says which lock files are supported and, from what is in and above `projectDir`, what to do about it. */
 function describeMissingLockFile(projectDir: string): string {
   return [
-    'No lock file found. DepRadar scans JavaScript and TypeScript projects that have one of these:',
-    `   ${LOCK_FILE_PRIORITY.join(', ')}`,
+    'No lock file found. DepRadar scans projects that have one of these:',
+    `   JavaScript and TypeScript: ${LOCK_FILE_PRIORITY.join(', ')}`,
+    `   Python: ${UV_LOCK_FILE}, ${POETRY_LOCK_FILE}, pylock.toml, requirements.txt`,
     nextStep(projectDir),
   ].join('\n');
 }

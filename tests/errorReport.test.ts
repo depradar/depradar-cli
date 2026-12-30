@@ -222,7 +222,7 @@ describe('error reports', () => {
 
     it('names no unsupported package manager for a JavaScript project without a lock file', async () => {
       fs.writeFileSync(path.join(dir, 'package.json'), '{}');
-      fs.writeFileSync(path.join(dir, 'requirements.txt'), '');
+      fs.writeFileSync(path.join(dir, 'Pipfile'), '');
 
       await scan(target);
 

@@ -17,5 +17,5 @@ export default defineConfig({
     };
   },
   // Bundle everything the CLI imports so users install nothing beyond the package itself.
-  noExternal: ['commander', 'zod', 'yaml', '@depradar/schema'],
+  noExternal: ['commander', 'smol-toml', 'zod', 'yaml', '@depradar/schema'],
 });

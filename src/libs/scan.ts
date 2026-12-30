@@ -107,6 +107,20 @@ function listPaths(paths: string[]): string {
   return paths.length > LISTED ? `${listed} and ${paths.length - LISTED} more` : listed;
 }
 
+/** Says which projects have packages that can't be checked, because nothing says which version they use. */
+function warnAboutUnresolved(projects: ReadProject[]): void {
+  for (const project of projects) {
+    const names = new Set(project.graphs.flatMap(({ unresolved }) => unresolved.map(({ name }) => name)));
+    if (names.size === 0) continue;
+    const total = names.size + packageCount(project);
+    Print.log(
+      `${displayPath(project.path)}: ${names.size} of ${countOf(total, 'package')} ${names.size === 1 ? 'has' : 'have'} no exact version, ` +
+        "so DepRadar can't check them. Lock them with `uv pip compile` or `pip-compile`.",
+      LogLevel.warn,
+    );
+  }
+}
+
 function printResults(results: { project: ReadProject; status: string }[], notScanned: [string, string][]) {
   if (results.length > 0) {
     Print.log(
@@ -121,15 +135,17 @@ function printResults(results: { project: ReadProject; status: string }[], notSc
       LogLevel.info,
     );
   }
+  warnAboutUnresolved(results.map(({ project }) => project));
   if (notScanned.length > 0) {
     Print.log(`Not scanned\n${table(notScanned)}`, LogLevel.info);
   }
 }
 
 /** Folders the scan left out on its own, so that nobody takes the results for more than they cover. */
-function describeLeftOut({ skipped, unsupported }: FoundProjects): [string, string][] {
+function describeLeftOut({ skipped, unsupported, unlocked }: FoundProjects): [string, string][] {
   return [
     ...(skipped.length > 0 ? [[listPaths(skipped), 'test, example or vendored code'] as [string, string]] : []),
+    ...(unlocked.length > 0 ? [[listPaths(unlocked), 'no lockfile'] as [string, string]] : []),
     ...unsupported.map(({ language, paths }): [string, string] => [
       listPaths(paths),
       `${language}, which DepRadar can't read yet`,

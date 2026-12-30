@@ -12,7 +12,7 @@ const LABELS: Partial<Record<PackageManager, string>> = {
 
 export const javascript: LanguageModule = {
   ecosystem: Ecosystem.NPM,
-  isProjectFile: (name) => (LOCK_FILE_PRIORITY as readonly string[]).includes(name),
+  projectFolder: (folder, name) => ((LOCK_FILE_PRIORITY as readonly string[]).includes(name) ? folder : undefined),
   read(dir) {
     const lockFile = new LockFile(dir);
     return {
