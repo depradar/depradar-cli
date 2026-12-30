@@ -28,6 +28,7 @@ npm ci
 | Command | What it does |
 | --- | --- |
 | `npm run build` | Builds `@depradar/schema` and the CLI into `dist/` |
+| `npm run build:binary` | Also builds the program for Linux x64 into `release/`. Needs Linux. `scripts/test-binary.sh` checks it |
 | `npm test` | Runs the test suite |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Type-checks the CLI and the schema package |

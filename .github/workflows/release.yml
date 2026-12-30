@@ -1,7 +1,8 @@
 # Runs the tests and publishes to npm and PyPI when a GitHub release is published. The tag decides what is published:
-#   v*         the CLI to npm, then the launcher to PyPI (pre-releases go to npm only)
+#   v*         the CLI to npm, the Linux program to the GitHub release, then the Python package to PyPI
+#              (pre-releases don't go to PyPI)
 #   schema-v*  @depradar/schema to npm
-#   pypi-v*    only the launcher to PyPI
+#   pypi-v*    only the Python package to PyPI
 #
 # Each package is built in one job and published by another. Only the publish jobs can get a registry token, and they run
 # no code from this repository or its dependencies.
@@ -70,8 +71,29 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  pack-launcher:
+  pack-program:
     needs: test
+    if: ${{ !startsWith(github.event.release.tag_name, 'schema-v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - run: npm run build:binary
+      - run: scripts/test-binary.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program
+          path: release/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  pack-launcher:
+    needs: pack-program
     if: >-
       startsWith(github.event.release.tag_name, 'pypi-v') ||
       (startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease)
@@ -93,8 +115,17 @@ jobs:
             echo "depradar $version is not on npm, so the launcher would have nothing to run"
             exit 1
           fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program
+          path: program
+      # The launcher for every system, then a wheel with the program in it, which pip and uv prefer on Linux x64
       - name: Build
-        run: pipx run --spec uv==0.14.0 uv build python --out-dir release
+        run: |
+          tar -xzf program/depradar-linux-x64.tar.gz -C program
+          pipx run --spec uv==0.14.0 uv build python --out-dir release
+          DEPRADAR_PROGRAM_DIR="$PWD/program/depradar-linux-x64" \
+            pipx run --spec uv==0.14.0 uv build python --wheel --out-dir release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: launcher
@@ -105,8 +136,8 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [pack, pack-launcher]
-    # Runs when pack-launcher is skipped, but not when it fails, so npm never gets a CLI whose launcher can't follow
+    needs: [pack, pack-program, pack-launcher]
+    # Runs when the others are skipped, but not when they fail, so npm never gets a CLI whose other packages can't follow
     if: ${{ !failure() && !cancelled() && needs.pack.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -125,6 +156,35 @@ jobs:
         env:
           DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
         run: npm publish ./release/*.tgz --ignore-scripts --access public --tag "$DIST_TAG"
+
+  publish-program:
+    needs: [pack-program, publish]
+    # Runs when pack-launcher is skipped (pre-releases), but not when anything fails
+    if: >-
+      !failure() && !cancelled() && needs.publish.result == 'success' &&
+      startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # adds the files to the GitHub release
+      id-token: write # signs the attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program
+          path: release
+      - name: Write checksums
+        working-directory: release
+        run: sha256sum depradar-linux-x64.tar.gz > SHA256SUMS
+      # GitHub only offers attestations for public repositories, unless the owner has Enterprise Cloud
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/depradar-linux-x64.tar.gz
+      - name: Add to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" release/depradar-linux-x64.tar.gz release/SHA256SUMS --repo "$GITHUB_REPOSITORY"
 
   publish-launcher:
     needs: [pack-launcher, publish]

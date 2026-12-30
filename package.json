@@ -1,6 +1,6 @@
 {
   "name": "depradar",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "Secure, simplified dependency management for developers",
   "homepage": "https://www.depradar.com",
   "license": "FSL-1.1-ALv2",
@@ -38,6 +38,7 @@
   "scripts": {
     "build:schema": "npm run build -w @depradar/schema",
     "build": "npm run build:schema && tsup && node scripts/third-party-licenses.mjs",
+    "build:binary": "npm run build && node scripts/build-binary.mjs",
     "watch": "tsup --watch",
     "lint": "eslint .",
     "typecheck": "npm run build:schema && tsc --noEmit && tsc -p packages/schema",

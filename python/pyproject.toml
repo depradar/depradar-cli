@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "depradar-cli"
 dynamic = ["version"]
-description = "Run the DepRadar CLI from Python tooling. Requires Node.js"
+description = "Find every dependency in your repositories, and the ones with known vulnerabilities"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "LicenseRef-FSL-1.1-ALv2"
@@ -34,7 +34,9 @@ depradar-cli = "depradar_cli:main"
 path = "src/depradar_cli/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "README.md", "LICENSE"]
+only-include = ["src", "hatch_build.py", "README.md", "LICENSE"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/depradar_cli"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]

@@ -37,7 +37,14 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ### Requirements
 
-- Node.js 22.12.0 or later (any current LTS release: 22, 24 or 26)
+Node.js 22.12.0 or later (any current LTS release: 22, 24 or 26), or one of these:
+
+- **Python tooling:** `uvx depradar-cli scan` runs the same CLI. It needs no Node.js on Linux x64, and does on other
+  systems. The name includes `-cli` because the `depradar` package on PyPI is a different project, which isn't connected
+  to DepRadar.
+- **Linux x64 without either:** each [release](https://github.com/depradar/depradar-cli/releases) has the CLI as one
+  program, `depradar-linux-x64.tar.gz`, with a checksum. It needs glibc, so not Alpine Linux. To check where it was
+  built, run `gh attestation verify depradar-linux-x64.tar.gz --repo depradar/depradar-cli`.
 
 ### Quick Setup
 
@@ -240,7 +247,7 @@ New issues by severity: 1 critical, 1 medium
 - Projects that couldn't be read, or that your plan has no room for, are named. With `--fail-on-error` they exit 1.
 - Each severity includes everything above it. Malicious packages rank above critical, so every severity includes them.
 - Unscored advisories only count with `--fail-on low`. The severity counts always show them.
-- Advisories your team has accepted for the repository don't count.
+- Advisories your team has accepted for the project don't count.
 - If the check isn't finished within 2 minutes, DepRadar can't be reached or the upload is rate limited, the scan prints
   a warning and passes. With `--fail-on-error` it exits 1 instead.
 - If only some packages couldn't be checked, the CLI says how many, and the result covers the rest.
