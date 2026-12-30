@@ -8,7 +8,7 @@
 
 <img alt="Static Badge" src="https://img.shields.io/badge/STATUS-IN EARLY ACCESS-red?style=for-the-badge&labelColor=%23000000">
 <a href="https://github.com/depradar/depradar-cli/blob/main/LICENSE">
-<img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-Apache%202.0-green?style=for-the-badge&labelColor=%23000000"></a>
+<img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-FSL--1.1-green?style=for-the-badge&labelColor=%23000000"></a>
 
 </div>
 
@@ -244,24 +244,29 @@ After scanning, visit [app.depradar.com](https://app.depradar.com) to view your 
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up the project and open a pull request. Every commit needs a [DCO](CONTRIBUTING.md#developer-certificate-of-origin) sign-off (`git commit -s`).
+Bug reports and feature requests are welcome as [issues](https://github.com/depradar/depradar-cli/issues). We don't
+accept pull requests from outside the team. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE). The `@depradar/schema` package in
-[`packages/schema`](packages/schema) is licensed under the [MIT License](packages/schema/LICENSE).
+The CLI and the `@depradar/schema` package in [`packages/schema`](packages/schema) are source available under the
+[Functional Source License 1.1](LICENSE) (FSL-1.1-ALv2). You can read, run, change and share the code for any purpose
+except offering it to others in a competing commercial product or service. Each version is also available under the
+Apache License 2.0 two years after its release.
+
+Versions up to 0.3.0 of the CLI were released under the Apache License 2.0, and versions up to 0.6.0 of
+`@depradar/schema` under the MIT License.
 
 The published CLI bundles a few open source packages (such as commander, zod and yaml). The build writes their
 licenses to `dist/THIRD_PARTY_LICENSES.txt`, which ships in the npm package.
 
 ## Trademarks
 
-DepRadar and the DepRadar logo are trademarks of Engarto Ltd. The licenses above do not grant permission to use them,
+DepRadar and the DepRadar logo are trademarks of Engarto Ltd. The license above does not grant permission to use them,
 except as needed to describe where the software comes from.
 
 ---
 
 <div align="center">
   <p>© 2025–2026 Engarto Ltd</p>
-  <p>Made with ❤️ for the open source community</p>
 </div>

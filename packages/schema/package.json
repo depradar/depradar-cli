@@ -3,7 +3,7 @@
   "version": "0.6.0",
   "description": "Wire contract (Zod schemas and types) for the DepRadar public API",
   "homepage": "https://www.depradar.com",
-  "license": "MIT",
+  "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/depradar/depradar-cli.git",

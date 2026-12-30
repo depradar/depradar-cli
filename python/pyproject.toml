@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Run the DepRadar CLI from Python tooling. Requires Node.js"
 readme = "README.md"
 requires-python = ">=3.9"
-license = "Apache-2.0"
+license = "LicenseRef-FSL-1.1-ALv2"
 license-files = ["LICENSE"]
 authors = [{ name = "DepRadar", email = "hello@depradar.com" }]
 keywords = ["dependencies", "dependency-management", "lockfile", "security"]

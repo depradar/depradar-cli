@@ -25,5 +25,5 @@ The `depradar` package on PyPI is a different project and isn't connected to Dep
 
 ## License
 
-[Apache License 2.0](https://github.com/depradar/depradar-cli/blob/main/LICENSE). DepRadar and the DepRadar logo are
+[Functional Source License 1.1](https://github.com/depradar/depradar-cli/blob/main/LICENSE) (FSL-1.1-ALv2). DepRadar and the DepRadar logo are
 trademarks of Engarto Ltd.
