@@ -35,7 +35,6 @@ function buildReport(failure: ReportableFailure): ErrorReportCreateRequest {
 function describeReport(report: ErrorReportCreateRequest): string {
   const lines: [string, string | undefined][] = [
     ['Error', report.error],
-    ['Package manager', report.packageManager],
     ['Unsupported package manager', report.unsupportedPackageManager],
     ['CI provider', report.ciProvider],
     ['CLI version', report.cliVersion],

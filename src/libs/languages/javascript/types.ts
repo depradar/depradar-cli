@@ -1,4 +1,4 @@
-import { DependencyGraph } from '@depradar/schema';
+import { DependencyGraph } from '../graphBuilder';
 
 export interface ParseOptions {
   /**

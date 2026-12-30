@@ -1,8 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { ComponentType, DependencyGraph, RelationshipType, ROOT_COMPONENT_ID } from '@depradar/schema';
+import { findRepositoryRoot } from '@/libs/repositoryRoot';
 import { LogLevel, Print } from '@/utils/print';
-import { componentId, sortGraph } from './graphBuilder';
 import { readManifest } from './manifest';
 
 export type NodeRuntime = {
@@ -162,17 +161,6 @@ function runtimeIn(dir: string, projectDir: string): NodeRuntime | undefined {
   return undefined;
 }
 
-/** The nearest directory at or above `dir` that holds `.git` (a directory, or a file in worktrees and submodules). */
-export function findRepositoryRoot(dir: string): string | undefined {
-  let current = path.resolve(dir);
-  for (;;) {
-    if (fs.existsSync(path.join(current, '.git'))) return current;
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-  }
-}
-
 /**
  * The Node.js version the project targets, from `.nvmrc`, `.node-version` or `engines.node` in its package.json, in
  * that order. A project below the root of its Git repository, as in a monorepo, falls back to the same files at the
@@ -184,14 +172,4 @@ export function detectNodeRuntime(projectDir: string): NodeRuntime | undefined {
 
   const root = findRepositoryRoot(projectDir);
   return root && root !== path.resolve(projectDir) ? runtimeIn(root, projectDir) : undefined;
-}
-
-/** The graph with the runtime added as an engine the project root depends on. */
-export function withNodeRuntime(graph: DependencyGraph, runtime: NodeRuntime): DependencyGraph {
-  const id = componentId('node', runtime.version);
-  if (graph.components.some((component) => component.id === id)) return graph;
-  return sortGraph({
-    components: [...graph.components, { id, name: 'node', version: runtime.version, type: ComponentType.Engine }],
-    relationships: [...graph.relationships, { from: ROOT_COMPONENT_ID, to: id, type: RelationshipType.Runtime }],
-  });
 }

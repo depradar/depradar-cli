@@ -1,8 +1,9 @@
-import { DependencyGraph, RelationshipType } from '@depradar/schema';
+import { RelationshipType } from '@depradar/schema';
 import { LockFileParser, ParseOptions } from '../types';
-import { GraphBuilder, ROOT_COMPONENT_ID } from '../graphBuilder';
+import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, DependencyFields, declaredDependencies, readManifest } from '../manifest';
-import { assertNoMergeConflicts, parseJson, parseNpmAlias, versionFromTarballUrl } from '../utils';
+import { parseJson, parseNpmAlias, versionFromTarballUrl } from '../utils';
+import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { LogLevel, Print } from '@/utils/print';
 
 /** The newest lockfileVersion this parser has been tested with. */
@@ -44,7 +45,7 @@ type PackageLockJson = {
  * Packages are keyed by where npm installs them (`node_modules/a/node_modules/b`), so a dependency
  * is resolved the way Node resolves it: the nearest `node_modules` folder up the tree that has it.
  * Workspaces and `file:` directories are part of the project: their dependencies are attributed to
- * the project root and they are not reported as components.
+ * the project root and they are not reported as packages.
  */
 export default class PackageLockParser implements LockFileParser {
   constructor(private readonly lockFileName = 'package-lock.json') {}
@@ -145,7 +146,7 @@ class PackageLockTraversal {
       const entry = this.packages[importer];
       if (!entry) continue;
       for (const dependency of declaredDependencies(entry, { includeDev: true })) {
-        this.link(ROOT_COMPONENT_ID, importer, entry, dependency);
+        this.link(ROOT_PACKAGE_ID, importer, entry, dependency);
       }
     }
 
@@ -175,7 +176,7 @@ class PackageLockTraversal {
       return;
     }
 
-    const id = this.builder.addComponent(entry.name ?? dependency.name, entry.version);
+    const id = this.builder.addPackage(entry.name ?? dependency.name, entry.version);
     this.builder.addRelationship(
       fromId,
       id,
@@ -217,7 +218,7 @@ class PackageLockTraversal {
   }
 
   private reportMissing(fromId: string, dependency: DeclaredDependency): void {
-    const from = fromId === ROOT_COMPONENT_ID ? 'the project' : fromId;
+    const from = fromId === ROOT_PACKAGE_ID ? 'the project' : fromId;
     if (dependency.optional || dependency.type === RelationshipType.PeerDependency) {
       // Optional dependencies for other platforms, optional peers, and peers npm was told not to
       // install (legacy-peer-deps) are legitimately absent.

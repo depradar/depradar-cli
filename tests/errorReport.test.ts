@@ -7,6 +7,7 @@ import { CI_PROVIDERS } from '../src/libs/ciProviders';
 import * as detection from '../src/libs/repositoryDetection';
 import { scan, ScanOptions } from '../src/libs/scan';
 import * as prompt from '../src/utils/askYesNo';
+import { mockApi } from './mocks/api';
 import { mockCi } from './mocks/ci';
 
 const npmFixture = path.join(__dirname, 'fixtures', 'lockfiles', 'basic', 'npm@10.9.4');
@@ -36,7 +37,7 @@ describe('error reports', () => {
   };
 
   beforeEach(() => {
-    for (const name of ['ERROR_REPORTS', 'API_URL', 'API_KEY', 'PROJECT', 'FAIL_ON_ERROR']) {
+    for (const name of ['ERROR_REPORTS', 'API_URL', 'API_KEY', 'FAIL_ON_ERROR']) {
       delete process.env[`DEPRADAR_${name}`];
     }
     delete process.env.GITHUB_ACTIONS;
@@ -75,7 +76,7 @@ describe('error reports', () => {
 
   describe('in a terminal', () => {
     it('shows every field it sends before asking', async () => {
-      fs.writeFileSync(path.join(dir, 'poetry.lock'), '');
+      fs.writeFileSync(path.join(dir, 'Cargo.toml'), '');
       ask.mockImplementation(async () => {
         expect(fetchMock).not.toHaveBeenCalled();
         return true;
@@ -84,7 +85,7 @@ describe('error reports', () => {
       expect(await scan(target)).toEqual({ ok: false, exitCode: 0 });
 
       const report = sentReport();
-      expect(report).toMatchObject({ error: 'no_lock_file', unsupportedPackageManager: 'poetry' });
+      expect(report).toMatchObject({ error: 'no_lock_file', unsupportedPackageManager: 'cargo' });
       for (const value of Object.values(report)) expect(printed()).toContain(`: ${value}`);
       expect(printed()).toContain('Error report sent.');
     });
@@ -119,7 +120,7 @@ describe('error reports', () => {
 
     it('does not ask after a dry run or a mistyped option', async () => {
       await scan({ ...target, dryRun: true });
-      await scan({ ...target, project: 'apps//web' });
+      await scan({ ...target, exclude: ['..'] });
 
       expect(ask).not.toHaveBeenCalled();
     });
@@ -134,7 +135,7 @@ describe('error reports', () => {
 
     it('does not ask after a successful scan', async () => {
       process.chdir(npmFixture);
-      fetchMock.mockImplementation(async () => new Response('{"message":"ok"}'));
+      mockApi();
 
       expect((await scan(target)).ok).toBe(true);
       expect(ask).not.toHaveBeenCalled();
@@ -180,13 +181,15 @@ describe('error reports', () => {
       expect(sentReport().ciProvider).toBe('gitlab_ci');
     });
 
-    it('reports a lock file that cannot be parsed, without its contents', async () => {
-      fs.writeFileSync(path.join(dir, 'package-lock.json'), '{ "secret-package": ');
+    it('sends none for a lock file that cannot be parsed, because the scan says so', async () => {
+      fs.writeFileSync(path.join(dir, 'package-lock.json'), '{ "secret": ');
+      const api = mockApi();
 
       await scan(target);
 
-      expect(sentReport()).toMatchObject({ error: 'lock_file_unreadable', packageManager: 'npm' });
-      expect(fetchMock.mock.calls[0][1].body).not.toContain('secret');
+      expect(api.fetchMock).toHaveBeenCalledTimes(1);
+      expect(api.scan().projects[0].graphs).toEqual([{ ecosystem: 'npm', error: 'lock_file_unreadable' }]);
+      expect(JSON.stringify(api.scan())).not.toContain('secret');
     });
 
     it.each([
@@ -199,7 +202,7 @@ describe('error reports', () => {
 
       await scan(options);
 
-      expect(sentReport()).toMatchObject({ error, packageManager: 'npm' });
+      expect(sentReport()).toMatchObject({ error });
       expect(fetchMock.mock.calls[0][1].body).not.toContain('acme');
     });
 

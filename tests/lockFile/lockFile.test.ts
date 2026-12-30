@@ -1,9 +1,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { ComponentType } from '@depradar/schema';
-import LockFile from '@/libs/lockFile';
-import { LockFileType } from '@/libs/lockFile/enums';
+import LockFile from '@/libs/languages/javascript';
+import { LockFileType } from '@/libs/languages/javascript/enums';
 import { LogLevel, Print } from '@/utils/print';
 import { FIXTURES_DIR } from './fixtures';
 
@@ -31,7 +30,7 @@ describe('LockFile', () => {
   it('parses the lockfile in the project directory, reading manifests from there', () => {
     const lockFile = new LockFile(path.join(FIXTURES_DIR, 'workspaces/yarn@1.22.22'));
     expect(lockFile.lockFileType).toBe(LockFileType.YarnLock);
-    expect(lockFile.dependencyGraph.components.filter((c) => c.type === ComponentType.Package)).toHaveLength(6);
+    expect(lockFile.dependencyGraph.packages).toHaveLength(6);
   });
 
   it('prefers npm-shrinkwrap.json over package-lock.json, as npm does, without a warning', () => {
@@ -67,7 +66,11 @@ describe('LockFile', () => {
     });
 
     it('ignores a lockfile outside the Git repository', () => {
-      const parent = tempProject({ 'package-lock.json': EMPTY_NPM_LOCK, 'api/.git/HEAD': '', 'api/package.json': '{}' });
+      const parent = tempProject({
+        'package-lock.json': EMPTY_NPM_LOCK,
+        'api/.git/HEAD': '',
+        'api/package.json': '{}',
+      });
       expect(() => new LockFile(path.join(parent, 'api'))).toThrow(/Install the dependencies/);
     });
 

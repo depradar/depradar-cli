@@ -28,26 +28,6 @@ export function versionFromTarballUrl(name: string, url: string): string | undef
   return new RegExp(`/-/${escaped}-(\\d+\\.\\d+\\.\\d+[^/]*?)\\.tgz(?:[?#].*)?$`).exec(url)?.[1];
 }
 
-/**
- * Removes credentials from any URL in `value`: the username and password, and the query string,
- * which private registries and signed download links put tokens in. The conventional `git` user of
- * SSH remotes is kept. So is the fragment, which holds the commit of a git dependency.
- */
-export function stripUrlCredentials(value: string): string {
-  return value.replace(
-    /([a-z][a-z0-9+.-]*:\/\/)([^/?#\s]*@)?([^?#\s]*)(\?[^#\s]*)?/gi,
-    (_match, scheme: string, userInfo: string | undefined, rest: string) =>
-      `${scheme}${userInfo === 'git@' ? userInfo : ''}${rest}`,
-  );
-}
-
-/** Throws a clear error for a lockfile left with unresolved git merge conflicts. */
-export function assertNoMergeConflicts(content: string, lockFileName: string): void {
-  if (/^(<{7}|>{7}) /m.test(content)) {
-    throw new Error(`${lockFileName} contains unresolved git merge conflicts. Resolve them and reinstall.`);
-  }
-}
-
 /** Parses JSON, wrapping the error with the lockfile name. */
 export function parseJson<T>(content: string, lockFileName: string): T {
   try {

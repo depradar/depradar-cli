@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { UnsupportedPackageManager } from '@depradar/schema';
-import { LOCK_FILE_PRIORITY } from './constants';
+import { ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
+import { LockFileError } from '@/utils/failure';
+import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY } from './languages/javascript/constants';
 
 type UnsupportedProject = { language: string; packageManager: UnsupportedPackageManager };
 
@@ -14,13 +15,13 @@ const python = (packageManager: UnsupportedPackageManager): UnsupportedProject =
  * Files that show a project uses something DepRadar doesn't read, most specific first: a Poetry project also has a
  * pyproject.toml, and any Python project can have a requirements.txt.
  */
-const UNSUPPORTED_PROJECT_FILES: Record<string, UnsupportedProject> = {
-  'poetry.lock': python(UnsupportedPackageManager.Poetry),
-  'uv.lock': python(UnsupportedPackageManager.Uv),
+export const UNSUPPORTED_PROJECT_FILES: Readonly<Record<string, UnsupportedProject>> = {
+  'poetry.lock': python(UnsupportedPackageManager.PythonUnknown),
+  'uv.lock': python(UnsupportedPackageManager.PythonUnknown),
   'pdm.lock': python(UnsupportedPackageManager.Pdm),
   'Pipfile.lock': python(UnsupportedPackageManager.Pipenv),
   Pipfile: python(UnsupportedPackageManager.Pipenv),
-  'requirements.txt': python(UnsupportedPackageManager.Pip),
+  'requirements.txt': python(UnsupportedPackageManager.PythonUnknown),
   'pyproject.toml': python(UnsupportedPackageManager.PythonUnknown),
   'go.mod': { language: 'Go', packageManager: UnsupportedPackageManager.Go },
   'Cargo.toml': { language: 'Rust', packageManager: UnsupportedPackageManager.Cargo },
@@ -40,7 +41,7 @@ function findUnsupportedProject(projectDir: string): (UnsupportedProject & { fil
 }
 
 /** A project with a package.json is a JavaScript one that has no lock file yet, whatever else is next to it. */
-export function detectUnsupportedPackageManager(projectDir: string): UnsupportedPackageManager | undefined {
+function detectUnsupportedPackageManager(projectDir: string): UnsupportedPackageManager | undefined {
   if (fs.existsSync(path.join(projectDir, 'package.json'))) return undefined;
   return findUnsupportedProject(projectDir)?.packageManager;
 }
@@ -81,10 +82,24 @@ function nextStep(projectDir: string): string {
 }
 
 /** Says which lock files are supported and, from what is in and above `projectDir`, what to do about it. */
-export function describeMissingLockFile(projectDir: string): string {
+function describeMissingLockFile(projectDir: string): string {
   return [
     'No lock file found. DepRadar scans JavaScript and TypeScript projects that have one of these:',
     `   ${LOCK_FILE_PRIORITY.join(', ')}`,
     nextStep(projectDir),
   ].join('\n');
+}
+
+/** The error for a folder with nothing to scan in it. */
+export function missingProjectError(projectDir: string): LockFileError {
+  if (fs.existsSync(path.join(projectDir, BUN_BINARY_LOCK_FILE))) {
+    return new LockFileError(
+      `${BUN_BINARY_LOCK_FILE} is a binary lockfile and cannot be read. Upgrade to bun 1.2 or later, or run \`bun install --save-text-lockfile\`, to create a text bun.lock.`,
+      { error: ScanErrorCode.NoLockFile, unsupportedPackageManager: UnsupportedPackageManager.BunBinary },
+    );
+  }
+  return new LockFileError(describeMissingLockFile(projectDir), {
+    error: ScanErrorCode.NoLockFile,
+    unsupportedPackageManager: detectUnsupportedPackageManager(projectDir),
+  });
 }

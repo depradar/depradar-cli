@@ -1,11 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import { parse as parseYaml } from 'yaml';
-import { DependencyGraph, RelationshipType } from '@depradar/schema';
+import { RelationshipType } from '@depradar/schema';
 import { LockFileParser, ParseOptions } from '../types';
-import { GraphBuilder, ROOT_COMPONENT_ID } from '../graphBuilder';
+import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, declaredDependencies, PackageManifest, readManifest, readWorkspaces } from '../manifest';
-import { assertNoMergeConflicts, parseNpmAlias, splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
+import { parseNpmAlias, splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
+import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { LogLevel, Print } from '@/utils/print';
 
 const LOCK_FILE_NAME = 'yarn.lock';
@@ -103,10 +104,10 @@ class YarnTraversal {
     for (const { workspace, dependencies } of this.importerDependencies()) {
       const scope = new Map<string, YarnPackage>();
       for (const dependency of dependencies) {
-        const pkg = this.resolve(ROOT_COMPONENT_ID, dependency, workspace);
+        const pkg = this.resolve(ROOT_PACKAGE_ID, dependency, workspace);
         if (pkg) {
           scope.set(dependency.name, pkg);
-          this.addEdge(ROOT_COMPONENT_ID, pkg, dependency.type);
+          this.addEdge(ROOT_PACKAGE_ID, pkg, dependency.type);
         }
       }
       this.enqueueChildren(scope);
@@ -196,14 +197,14 @@ class YarnTraversal {
       const visitKey = `${pkg.key}\0${peerSignature}`;
       if (this.visited.has(visitKey)) continue;
       this.visited.add(visitKey);
-      this.queue.push({ pkg, id: this.builder.addComponent(pkg.name, pkg.version), scope });
+      this.queue.push({ pkg, id: this.builder.addPackage(pkg.name, pkg.version), scope });
     }
   }
 
   private addEdge(fromId: string, pkg: YarnPackage, type: RelationshipType): void {
     // Workspaces are part of the project; their own dependencies are added from the root.
     if (pkg.workspace !== undefined) return;
-    this.builder.addRelationship(fromId, this.builder.addComponent(pkg.name, pkg.version), type);
+    this.builder.addRelationship(fromId, this.builder.addPackage(pkg.name, pkg.version), type);
   }
 
   private resolve(fromId: string, dependency: DeclaredDependency, parent?: YarnPackage): YarnPackage | undefined {
@@ -212,7 +213,7 @@ class YarnTraversal {
 
     // yarn v1 does not lock workspace packages
     if (this.workspaceNames.has(dependency.name)) return undefined;
-    const from = fromId === ROOT_COMPONENT_ID ? 'the project' : fromId;
+    const from = fromId === ROOT_PACKAGE_ID ? 'the project' : fromId;
     if (dependency.optional) {
       Print.log(
         `${dependency.name}@${dependency.range} (optional, of ${from}) is not locked, skipping`,
@@ -342,9 +343,7 @@ function referencesPackage(reference: string, pkg: YarnPackage): boolean {
 }
 
 const PACKAGE_NAME = String.raw`(?:@[^/@]+/[^/@]+|[^/@]+)`;
-const RESOLUTION_PATTERN = new RegExp(
-  String.raw`^(?:(${PACKAGE_NAME})(?:@([^/]+))?/)?(${PACKAGE_NAME})(?:@(.+))?$`,
-);
+const RESOLUTION_PATTERN = new RegExp(String.raw`^(?:(${PACKAGE_NAME})(?:@([^/]+))?/)?(${PACKAGE_NAME})(?:@(.+))?$`);
 
 /** Parses the root manifest's `resolutions`, in order: the first entry that matches applies. */
 export function parseResolutions(resolutions: Record<string, string> | undefined): Resolution[] {

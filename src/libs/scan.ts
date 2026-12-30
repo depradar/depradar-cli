@@ -1,18 +1,28 @@
-import { LogLevel, Print } from '@/utils/print';
-import LockFile from '@/libs/lockFile';
-import ApiHelper, { buildRequestBody, ScanBody } from '@/libs/apiClient';
-import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
-import { isCi } from '@/libs/ciProviders';
+import {
+  Ecosystem,
+  LanguageGraph,
+  ProjectAction,
+  ROOT_PROJECT_PATH,
+  ScanCreateRequest,
+  ScanErrorCode,
+} from '@depradar/schema';
+import ApiClient, { buildProjectRequest, buildScanRequest } from '@/libs/apiClient';
+import { detectCiProvider, isCi } from '@/libs/ciProviders';
 import { offerErrorReport } from '@/libs/errorReport';
-import { ComponentType, DependencyGraph, Ecosystem, ROOT_COMPONENT_ID, ScanErrorCode } from '@depradar/schema';
+import { hashGraph } from '@/libs/graphHash';
+import { LANGUAGES } from '@/libs/languages';
+import { missingProjectError } from '@/libs/missingProject';
+import { findProjects, FoundProject, FoundProjects } from '@/libs/projects';
+import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
 import { checkVulnerabilities, resolveGate, VulnerabilityGate } from '@/libs/vulnerabilityGate';
-import { ReportableFailure, reportableFailure, reportFailure, ScanError, UsageError } from '@/utils/failure';
+import { ReportableFailure, reportableFailure, reportFailure, ScanError } from '@/utils/failure';
+import { LogLevel, Print } from '@/utils/print';
 
 export interface ScanOptions {
   apiKey?: string;
   repository?: string;
   branch?: string;
-  project?: string;
+  exclude?: string[];
   dryRun?: boolean;
   failOnError?: boolean;
   failOn?: string;
@@ -48,48 +58,92 @@ function resolve(kind: keyof typeof OVERRIDES, given: string | undefined, detect
   return new ScanError(`Could not detect the ${kind} name: ${detected.reason}. Pass it with ${OVERRIDES[kind]}.`);
 }
 
-/**
- * The project within a monorepo, from --project or DEPRADAR_PROJECT, or undefined when neither is set. Nested names
- * such as `apps/web` are allowed. An empty DEPRADAR_PROJECT counts as unset, like the other DEPRADAR_ variables, but an
- * empty --project throws, as do names that would give an odd repository path.
- */
-function resolveProject(given: string | undefined): string | undefined {
-  const [value, source] =
-    given !== undefined
-      ? [given, '--project']
-      : [process.env.DEPRADAR_PROJECT?.trim() || undefined, 'DEPRADAR_PROJECT'];
-  if (value === undefined) {
-    return undefined;
-  }
+/** A project and what was read from it. Has a graph or a failure for each of its languages. */
+interface ReadProject {
+  path: string;
+  /** Such as `npm, Poetry`. */
+  label: string;
+  graphs: LanguageGraph[];
+  failures: { ecosystem: Ecosystem; error: ScanErrorCode }[];
+}
 
-  const project = value.trim();
-  const segments = project.split('/');
-  if (segments.some((segment) => !/^[^\s\\:]+$/.test(segment) || segment === '.' || segment === '..')) {
-    throw new UsageError(
-      `Invalid project name "${project}" from ${source}. Use a name such as frontend or apps/web, without leading, ` +
-        'trailing or repeated slashes, . or .. segments, whitespace, backslashes or colons.',
+const displayPath = (path: string) => (path === ROOT_PROJECT_PATH ? '(root)' : path);
+const countOf = (count: number, noun: string) => `${count.toLocaleString('en-GB')} ${noun}${count === 1 ? '' : 's'}`;
+const packageCount = (project: ReadProject) => project.graphs.reduce((sum, graph) => sum + graph.packages.length, 0);
+
+/** Reads every language of a project. One that can't be read is reported, and doesn't stop the others. */
+function readProject({ path, dir, languages }: FoundProject, failOnError: boolean): ReadProject {
+  const project: ReadProject = { path, label: '', graphs: [], failures: [] };
+  const labels: string[] = [];
+  for (const language of languages) {
+    try {
+      const { graph, label } = language.read(dir);
+      project.graphs.push(graph);
+      labels.push(label);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      reportFailure(`Could not read ${displayPath(path)}: ${message}`, failOnError);
+      project.failures.push({
+        ecosystem: language.ecosystem,
+        error: reportableFailure(error)?.error ?? ScanErrorCode.Unexpected,
+      });
+    }
+  }
+  return { ...project, label: labels.join(', ') };
+}
+
+/** `rows` as lines with their columns lined up. */
+function table(rows: string[][]): string {
+  const widths = rows[0]?.map((_, column) => Math.max(...rows.map((row) => row[column].length))) ?? [];
+  return rows
+    .map((row) => `  ${row.map((cell, column) => cell.padEnd(widths[column])).join('  ')}`.trimEnd())
+    .join('\n');
+}
+
+const LISTED = 10;
+
+function listPaths(paths: string[]): string {
+  const listed = paths.slice(0, LISTED).map(displayPath).join(', ');
+  return paths.length > LISTED ? `${listed} and ${paths.length - LISTED} more` : listed;
+}
+
+function printResults(results: { project: ReadProject; status: string }[], notScanned: [string, string][]) {
+  if (results.length > 0) {
+    Print.log(
+      table(
+        results.map(({ project, status }) => [
+          displayPath(project.path),
+          project.label || 'not read',
+          countOf(packageCount(project), 'package'),
+          status,
+        ]),
+      ),
+      LogLevel.info,
     );
   }
-  Print.log(`Using project ${project} from ${source}`, LogLevel.verbose);
-  return project;
+  if (notScanned.length > 0) {
+    Print.log(`Not scanned\n${table(notScanned)}`, LogLevel.info);
+  }
 }
 
-/** How many packages the lock file holds, leaving out the Node.js version the graph also carries. */
-function describePackages({ components, relationships }: DependencyGraph): string {
-  const packages = new Set(components.filter(({ type }) => type === ComponentType.Package).map(({ id }) => id));
-  const direct = new Set(
-    relationships.filter(({ from, to }) => from === ROOT_COMPONENT_ID && packages.has(to)).map(({ to }) => to),
-  );
-  return `${packages.size} ${packages.size === 1 ? 'package' : 'packages'} (${direct.size} direct)`;
+/** Folders the scan left out on its own, so that nobody takes the results for more than they cover. */
+function describeLeftOut({ skipped, unsupported }: FoundProjects): [string, string][] {
+  return [
+    ...(skipped.length > 0 ? [[listPaths(skipped), 'test, example or vendored code'] as [string, string]] : []),
+    ...unsupported.map(({ language, paths }): [string, string] => [
+      listPaths(paths),
+      `${language}, which DepRadar can't read yet`,
+    ]),
+  ];
 }
 
 /**
- * Scans the project in the working directory and uploads the results. Failures are reported as warnings, or as
- * errors with --fail-on-error. After one that kept the scan from being uploaded, offers to send an error report.
+ * Scans every project at or below the working directory and uploads the results. Failures are reported as warnings, or
+ * as errors with --fail-on-error. After one that kept the scan from starting, offers to send an error report.
  * With --fail-on, then waits for DepRadar to check the packages and fails on the issues it covers.
- * @returns whether the scan and upload succeeded (a rate-limited upload counts as success), and the process exit
- * code. It is 1 when --fail-on finds issues or its value is wrong, or when the scan or that check couldn't be done and
- * --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
+ * @returns whether everything was read and uploaded (a rate-limited upload counts as success), and the process exit
+ * code. It is 1 when --fail-on finds issues or its value is wrong, or when part of the scan or that check couldn't be
+ * done and --fail-on-error or DEPRADAR_FAIL_ON_ERROR is set.
  */
 export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCode: number }> {
   const failOnError = shouldFailOnError(options);
@@ -104,15 +158,18 @@ export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCod
     return { ok: false, exitCode: 1 };
   }
 
-  const { ok, failure, gateResult } = await run(options, apiKey, failOnError, gate);
+  const { ok, started, failure, gateResult } = await run(options, apiKey, failOnError, gate);
   if (!ok && !failOnError) {
+    const what = started ? 'Part of the scan was not uploaded' : 'Scan results were not uploaded';
     Print.log(
       isCi(process.env)
-        ? 'Scan results were not uploaded; the build continues. Pass --fail-on-error or set DEPRADAR_FAIL_ON_ERROR=true to fail it instead.'
-        : 'Scan results were not uploaded.',
+        ? `${what}; the build continues. Pass --fail-on-error or set DEPRADAR_FAIL_ON_ERROR=true to fail it instead.`
+        : `${what}.`,
       LogLevel.warn,
     );
-    if (gate) Print.log('Vulnerabilities were not checked, so --fail-on had no effect.', LogLevel.warn);
+    if (gate && !started) {
+      Print.log('Vulnerabilities were not checked, so --fail-on had no effect.', LogLevel.warn);
+    }
   }
   if (failure && !options.dryRun) {
     await offerErrorReport(failure, apiKey);
@@ -124,9 +181,32 @@ export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCod
 /** `failure` is set when the scan failed in a way that is worth an error report. */
 type Outcome = {
   ok: boolean;
+  /** Whether DepRadar accepted the scan, so it knows about anything that went wrong with a project. */
+  started: boolean;
   failure?: ReportableFailure;
   gateResult?: Awaited<ReturnType<typeof checkVulnerabilities>>;
 };
+
+function buildScan(projects: ReadProject[], found: FoundProjects, repository: string, branch: string) {
+  const targetBranch = detectCiProvider(process.env)?.targetBranch?.(process.env);
+  const body: Omit<ScanCreateRequest, 'cliVersion'> = {
+    repository,
+    branch,
+    ...(targetBranch && targetBranch !== branch && { targetBranch }),
+    ecosystems: LANGUAGES.map(({ ecosystem }) => ecosystem),
+    partial: found.partial,
+    projects: projects.map((project) => ({
+      path: project.path,
+      packageCount: packageCount(project),
+      graphs: [
+        ...project.graphs.map((graph) => ({ ecosystem: graph.ecosystem, hash: hashGraph(graph) })),
+        ...project.failures,
+      ],
+    })),
+    skippedPaths: found.skipped,
+  };
+  return buildScanRequest(body);
+}
 
 async function run(
   options: ScanOptions,
@@ -134,56 +214,106 @@ async function run(
   failOnError: boolean,
   gate: VulnerabilityGate | undefined,
 ): Promise<Outcome> {
+  let started = false;
   try {
-    const project = resolveProject(options.project);
-    const lockFile = new LockFile();
-
-    if (!lockFile.dependencyGraph) {
-      throw new Error('No dependency graph could be constructed from the lock file');
+    const found = findProjects({ exclude: options.exclude });
+    if (found.projects.length === 0) {
+      if (found.skipped.length === 0) throw missingProjectError(process.cwd());
+      throw new ScanError(
+        `The only projects here are in folders that are skipped by name: ${listPaths(found.skipped)}. ` +
+          'To scan one, run the scan from inside it.',
+      );
     }
-
-    Print.log(`Found ${describePackages(lockFile.dependencyGraph)} in ${lockFile.lockFileType}`, LogLevel.info);
+    const projects = found.projects.map((project) => readProject(project, failOnError));
+    const allRead = projects.every(({ failures }) => failures.length === 0);
 
     // Both are resolved before failing, so a run that detects neither reports both.
-    const baseRepository = resolve('repository', options.repository, detectRepository);
+    const repository = resolve('repository', options.repository, detectRepository);
     const branch = resolve('branch', options.branch, detectBranch);
-    if (typeof baseRepository !== 'string' || typeof branch !== 'string') {
-      for (const value of [baseRepository, branch]) {
+    if (typeof repository !== 'string' || typeof branch !== 'string') {
+      for (const value of [repository, branch]) {
         if (value instanceof ScanError) reportFailure(value.message, failOnError);
       }
       const error =
-        typeof baseRepository === 'string' ? ScanErrorCode.BranchNotDetected : ScanErrorCode.RepositoryNotDetected;
-      return { ok: false, failure: { error, packageManager: lockFile.packageManager } };
+        typeof repository === 'string' ? ScanErrorCode.BranchNotDetected : ScanErrorCode.RepositoryNotDetected;
+      return { ok: false, started, failure: { error } };
     }
-    // A colon can't appear in a Git host path, so the result can't match a real repository such as a GitLab subgroup.
-    const repository = project ? `${baseRepository}:${project}` : baseRepository;
 
-    const result: ScanBody = {
-      repository,
-      branch,
-      ecosystem: Ecosystem.NPM,
-      packageManager: lockFile.packageManager,
-      graph: lockFile.dependencyGraph,
-    };
+    const scanRequest = buildScan(projects, found, repository, branch);
+    const leftOut = describeLeftOut(found);
 
     if (options.dryRun) {
-      const body = buildRequestBody(result);
       Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
-      Print.log(body, LogLevel.info);
+      printResults(
+        projects.map((project) => ({ project, status: project.graphs.length > 0 ? 'found' : 'could not be read' })),
+        leftOut,
+      );
+      Print.log('First, DepRadar would be sent what was found:', LogLevel.info);
+      Print.log(scanRequest, LogLevel.info);
+      for (const { path, graphs } of projects) {
+        if (graphs.length === 0) continue;
+        Print.log(`Then the packages in ${displayPath(path)}, unless it already has them:`, LogLevel.info);
+        Print.log(buildProjectRequest({ path, graphs }), LogLevel.info);
+      }
       if (gate) Print.log('Dry run: vulnerabilities are not checked, so --fail-on has no effect', LogLevel.info);
-      return { ok: true };
+      return { ok: allRead, started };
     }
 
-    const client = new ApiHelper(apiKey, options.apiKey === undefined ? 'environment' : 'option');
+    const client = new ApiClient(apiKey, options.apiKey === undefined ? 'environment' : 'option');
     Print.log(`Uploading results for ${repository} (${branch})`, LogLevel.info);
-    const upload = await client.uploadScanResults(result);
-    return { ok: true, gateResult: gate && (await checkVulnerabilities(client, upload, gate, failOnError)) };
+    const { id, url, projects: answers } = await client.startScan(scanRequest);
+    started = true;
+
+    const actions = new Map(answers.map(({ path, action }) => [path, action]));
+    const results: { project: ReadProject; status: string }[] = [];
+    const notScanned: [string, string][] = [];
+    let allUploaded = true;
+    for (const project of projects) {
+      const { path, graphs, failures } = project;
+      switch (actions.get(path)) {
+        case ProjectAction.Ignored:
+          notScanned.push([displayPath(path), 'ignored in DepRadar']);
+          break;
+        case ProjectAction.OverLimit:
+          notScanned.push([displayPath(path), "over your plan's project limit"]);
+          break;
+        case ProjectAction.Unchanged:
+          results.push({ project, status: failures.length > 0 ? 'partly read' : 'unchanged' });
+          break;
+        default: {
+          if (graphs.length === 0) {
+            results.push({ project, status: 'could not be read' });
+            break;
+          }
+          try {
+            const { rateLimited } = await client.uploadProject(id, buildProjectRequest({ path, graphs }));
+            results.push({
+              project,
+              status: rateLimited ? 'rate limited' : failures.length > 0 ? 'partly read' : 'updated',
+            });
+          } catch (error) {
+            allUploaded = false;
+            const message = error instanceof Error ? error.message : String(error);
+            reportFailure(`${displayPath(path)}: ${message}`, failOnError);
+            results.push({ project, status: 'not uploaded' });
+          }
+        }
+      }
+    }
+    printResults(results, [...notScanned, ...leftOut]);
+    Print.log(`See the results at ${url}`, LogLevel.info);
+
+    return {
+      ok: allRead && allUploaded,
+      started,
+      gateResult: gate && (await checkVulnerabilities(client, id, gate, failOnError)),
+    };
   } catch (error) {
     if (error instanceof ScanError) {
       reportFailure(error.message, failOnError, error.details);
     } else {
       reportFailure(`Scan failed: ${error instanceof Error ? error.message : error}`, failOnError);
     }
-    return { ok: false, failure: reportableFailure(error) };
+    return { ok: false, started, failure: started ? undefined : reportableFailure(error) };
   }
 }

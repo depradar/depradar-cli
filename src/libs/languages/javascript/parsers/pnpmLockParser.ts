@@ -1,8 +1,10 @@
 import { parseAllDocuments } from 'yaml';
-import { DependencyGraph, RelationshipType } from '@depradar/schema';
+import { RelationshipType } from '@depradar/schema';
 import { LockFileParser } from '../types';
-import { GraphBuilder, ROOT_COMPONENT_ID } from '../graphBuilder';
-import { assertNoMergeConflicts, splitNameAndSpecifier, stripUrlCredentials } from '../utils';
+import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
+import { splitNameAndSpecifier } from '../utils';
+import { assertNoMergeConflicts } from '../../mergeConflicts';
+import { stripUrlCredentials } from '@/utils/url';
 import { LogLevel, Print } from '@/utils/print';
 
 const LOCK_FILE_NAME = 'pnpm-lock.yaml';
@@ -109,7 +111,7 @@ class PnpmLockTraversal {
       for (const [field, type] of IMPORTER_FIELDS) {
         for (const [name, value] of Object.entries(importer?.[field] ?? {})) {
           const reference = typeof value === 'string' ? value : value?.version;
-          this.link(ROOT_COMPONENT_ID, name, reference, type);
+          this.link(ROOT_PACKAGE_ID, name, reference, type);
         }
       }
     }
@@ -133,7 +135,7 @@ class PnpmLockTraversal {
   }
 
   private link(fromId: string, name: string, reference: string | undefined, type: RelationshipType): void {
-    const from = fromId === ROOT_COMPONENT_ID ? 'the project' : fromId;
+    const from = fromId === ROOT_PACKAGE_ID ? 'the project' : fromId;
     if (!reference) {
       this.builder.warn(`${name} (${type} of ${from}) has no resolved version in ${LOCK_FILE_NAME}, skipping it`);
       return;
@@ -160,7 +162,7 @@ class PnpmLockTraversal {
     }
 
     const { name: packageName, version } = this.identity(key);
-    const id = this.builder.addComponent(packageName, version);
+    const id = this.builder.addPackage(packageName, version);
     this.builder.addRelationship(fromId, id, type);
     if (!this.idByKey.has(key)) {
       this.idByKey.set(key, id);

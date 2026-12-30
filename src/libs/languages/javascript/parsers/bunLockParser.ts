@@ -1,8 +1,9 @@
-import { DependencyGraph, RelationshipType } from '@depradar/schema';
+import { RelationshipType } from '@depradar/schema';
 import { LockFileParser } from '../types';
-import { GraphBuilder, ROOT_COMPONENT_ID } from '../graphBuilder';
+import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, DependencyFields, declaredDependencies } from '../manifest';
-import { assertNoMergeConflicts, splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
+import { splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
+import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { LogLevel, Print } from '@/utils/print';
 
 const LOCK_FILE_NAME = 'bun.lock';
@@ -80,7 +81,7 @@ class BunTraversal {
     for (const [workspacePath, workspace] of Object.entries(this.lock.workspaces ?? {})) {
       const prefix = workspacePath === '' ? '' : this.workspaceKey(workspacePath, workspace);
       for (const dependency of declaredDependencies(workspace, { includeDev: true })) {
-        this.link(ROOT_COMPONENT_ID, prefix, dependency);
+        this.link(ROOT_PACKAGE_ID, prefix, dependency);
       }
     }
 
@@ -106,7 +107,7 @@ class BunTraversal {
   private link(fromId: string, fromKey: string, dependency: DeclaredDependency): void {
     const key = this.resolve(fromKey, dependency.name);
     if (key === undefined) {
-      const from = fromId === ROOT_COMPONENT_ID ? 'the project' : fromId;
+      const from = fromId === ROOT_PACKAGE_ID ? 'the project' : fromId;
       if (dependency.optional || dependency.type === RelationshipType.PeerDependency) {
         Print.log(`${dependency.name} (${dependency.type} of ${from}) is not installed, skipping`, LogLevel.verbose);
       } else {
@@ -122,12 +123,12 @@ class BunTraversal {
       // Workspaces are added as importers. A local directory's own dependencies belong to the project.
       if (!this.localVisited.has(key) && !resolved.version.startsWith('workspace:')) {
         this.localVisited.add(key);
-        for (const child of declaredDependencies(resolved.info)) this.link(ROOT_COMPONENT_ID, key, child);
+        for (const child of declaredDependencies(resolved.info)) this.link(ROOT_PACKAGE_ID, key, child);
       }
       return;
     }
 
-    const id = this.builder.addComponent(resolved.name, resolved.version);
+    const id = this.builder.addPackage(resolved.name, resolved.version);
     this.builder.addRelationship(fromId, id, dependency.type);
     if (!this.idByKey.has(key)) {
       this.idByKey.set(key, id);

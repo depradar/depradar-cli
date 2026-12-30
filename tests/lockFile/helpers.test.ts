@@ -1,8 +1,9 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { declaredDependencies, findWorkspaceDirs, readWorkspaces } from '@/libs/lockFile/manifest';
-import { parseNpmAlias, splitNameAndSpecifier, stripUrlCredentials, versionFromTarballUrl } from '@/libs/lockFile/utils';
+import { declaredDependencies, findWorkspaceDirs, readWorkspaces } from '@/libs/languages/javascript/manifest';
+import { parseNpmAlias, splitNameAndSpecifier, versionFromTarballUrl } from '@/libs/languages/javascript/utils';
+import { stripUrlCredentials } from '@/utils/url';
 
 function tempProject(files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));

@@ -1,34 +1,36 @@
+/** A package ecosystem, named exactly as OSV names it, because advisories are matched on it. */
 export enum Ecosystem {
   NPM = 'npm',
+  PyPI = 'PyPI',
 }
 
-/** The package manager whose lockfile was scanned. Bun's text lockfile (bun.lock) counts as `bun`. */
+/** The package manager a graph was read from. Bun's text lockfile (bun.lock) counts as `bun`. */
 export enum PackageManager {
   Npm = 'npm',
   Pnpm = 'pnpm',
   Yarn = 'yarn',
   Bun = 'bun',
+  Uv = 'uv',
+  Poetry = 'poetry',
+  /** Requirements files and pylock.toml. */
+  Pip = 'pip',
 }
 
-/** What a graph node is. Says nothing about how it is depended on — see {@link RelationshipType}. */
-export enum ComponentType {
-  Package = 'package',
-  Runtime = 'runtime',
-  Toolchain = 'toolchain',
-  Engine = 'engine',
+export enum RuntimeName {
+  Node = 'node',
+  Python = 'python',
 }
 
-/** How a parent depends on a child. Dev/optional/peer classification lives here, not on the node. */
+/** How a parent depends on a child. Dev/optional/peer classification lives here, not on the package. */
 export enum RelationshipType {
   Dependency = 'dependency',
   DevDependency = 'devDependency',
   BundledDependency = 'bundledDependency',
   OptionalDependency = 'optionalDependency',
   PeerDependency = 'peerDependency',
-  Runtime = 'runtime',
 }
 
-/** Why a scan failed before it could be uploaded. */
+/** Why a scan, or one language of a project, failed. */
 export enum ScanErrorCode {
   NoLockFile = 'no_lock_file',
   /** A lockfile was found but could not be read as one. */
@@ -45,12 +47,9 @@ export enum UnsupportedPackageManager {
   /** bun's binary bun.lockb. The text bun.lock is supported. */
   BunBinary = 'bun_binary',
   Deno = 'deno',
-  Poetry = 'poetry',
-  Uv = 'uv',
   Pdm = 'pdm',
   Pipenv = 'pipenv',
-  Pip = 'pip',
-  /** A Python project that doesn't say which package manager it uses. */
+  /** A Python project that has no lockfile or requirements file. */
   PythonUnknown = 'python_unknown',
   Go = 'go',
   Cargo = 'cargo',

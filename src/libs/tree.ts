@@ -1,22 +1,24 @@
+import path from 'path';
+import { findProjects } from '@/libs/projects';
+import { missingProjectError } from '@/libs/missingProject';
 import { LogLevel, Print } from '@/utils/print';
-import LockFile from '@/libs/lockFile';
 import { buildTreeFromGraph } from '@/utils/treeBuilder';
 
 /**
- * Prints the dependency tree of the project in the working directory.
- * @returns false if the lock file could not be read.
+ * Prints the dependency tree of the project in the working directory, once for each language it uses.
+ * @returns false if it could not be read.
  */
 export function tree(): boolean {
   try {
-    Print.log('Parsing lock file...', LogLevel.verbose);
-    const lockFile = new LockFile();
+    const cwd = process.cwd();
+    const project = findProjects({ cwd }).projects.find(({ dir }) => path.resolve(dir) === path.resolve(cwd));
+    if (!project) throw missingProjectError(cwd);
 
-    if (!lockFile.dependencyGraph) {
-      throw new Error('No dependency graph could be constructed from the lock file');
+    for (const language of project.languages) {
+      const { graph, label } = language.read(project.dir);
+      if (project.languages.length > 1) Print.log(label, LogLevel.info);
+      Print.log(buildTreeFromGraph(graph), LogLevel.info);
     }
-
-    Print.log('Building dependency tree...', LogLevel.verbose);
-    Print.log(buildTreeFromGraph(lockFile.dependencyGraph), LogLevel.info);
     return true;
   } catch (error) {
     Print.log(`Tree command failed: ${error instanceof Error ? error.message : error}`, LogLevel.error);

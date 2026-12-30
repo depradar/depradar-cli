@@ -1,5 +1,6 @@
 import path from 'path';
 import { tree } from '../src/libs/tree';
+import { tempProject } from './tempProject';
 
 describe('tree', () => {
   const originalCwd = process.cwd();
@@ -24,7 +25,7 @@ describe('tree', () => {
   });
 
   it('fails when there is no lock file', () => {
-    process.chdir(__dirname);
+    process.chdir(tempProject());
 
     expect(tree()).toBe(false);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('No lock file found'));

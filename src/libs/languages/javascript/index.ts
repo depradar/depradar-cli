@@ -1,47 +1,35 @@
 import fs from 'fs';
 import path from 'path';
-import { LogLevel, Print } from '../../utils/print';
-import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
+import { missingProjectError } from '@/libs/missingProject';
+import { LogLevel, Print } from '@/utils/print';
+import { LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
-import { describeMissingLockFile, detectUnsupportedPackageManager } from './missingLockFile';
-import { detectNodeRuntime, NodeRuntime, withNodeRuntime } from './runtime';
-import { LockFileError } from '../../utils/failure';
-import { DependencyGraph, PackageManager, ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
+import { detectNodeRuntime, NodeRuntime } from './runtime';
+import { LockFileError } from '@/utils/failure';
+import { DependencyGraph } from '../graphBuilder';
+import { PackageManager, ScanErrorCode } from '@depradar/schema';
 
 export default class LockFile {
   public readonly lockFileType: LockFileType;
   public readonly packageManager: PackageManager;
   public readonly dependencyGraph: DependencyGraph;
+  /** The Node.js version the project declares, if it does. */
+  public readonly runtime: NodeRuntime | undefined;
 
-  /**
-   * Finds and parses the lockfile in `projectDir` (the working directory by default). The graph also holds the
-   * project's Node.js version, when one is declared, as an engine the root depends on.
-   */
+  /** Finds and parses the lockfile in `projectDir` (the working directory by default). */
   constructor(private readonly projectDir: string = process.cwd()) {
     const lockFileType = this.findLockFile();
     this.lockFileType = lockFileType;
     this.packageManager = PACKAGE_MANAGER_BY_LOCK_FILE[lockFileType];
-    const graph = this.readGraph(lockFileType);
-    const runtime = this.detectRuntime();
-    this.dependencyGraph = runtime ? withNodeRuntime(graph, runtime) : graph;
+    this.dependencyGraph = this.readGraph(lockFileType);
+    this.runtime = this.detectRuntime();
   }
 
   private findLockFile(): LockFileType {
     const found = LOCK_FILE_PRIORITY.filter((name) => fs.existsSync(path.join(this.projectDir, name)));
 
-    if (found.length === 0) {
-      if (fs.existsSync(path.join(this.projectDir, BUN_BINARY_LOCK_FILE))) {
-        throw new LockFileError(
-          `${BUN_BINARY_LOCK_FILE} is a binary lockfile and cannot be read. Upgrade to bun 1.2 or later, or run \`bun install --save-text-lockfile\`, to create a text bun.lock.`,
-          { error: ScanErrorCode.NoLockFile, unsupportedPackageManager: UnsupportedPackageManager.BunBinary },
-        );
-      }
-      throw new LockFileError(describeMissingLockFile(this.projectDir), {
-        error: ScanErrorCode.NoLockFile,
-        unsupportedPackageManager: detectUnsupportedPackageManager(this.projectDir),
-      });
-    }
+    if (found.length === 0) throw missingProjectError(this.projectDir);
 
     const [lockFileType, ...others] = found;
     Print.log(`Lock file found: ${lockFileType}`, LogLevel.verbose);
@@ -80,7 +68,7 @@ export default class LockFile {
     } catch (error) {
       throw new LockFileError(
         error instanceof Error ? error.message : String(error),
-        { error: ScanErrorCode.LockFileUnreadable, packageManager: this.packageManager },
+        { error: ScanErrorCode.LockFileUnreadable },
         { cause: error },
       );
     }
@@ -90,7 +78,7 @@ export default class LockFile {
     const parser = parserByLockFileName[lockFileType];
     const parserOutput = parser.parse(lockFileContent, { projectDir: this.projectDir });
     Print.log(
-      `Parsed ${parserOutput.components.length} components and ${parserOutput.relationships.length} relationships from ${lockFileType}`,
+      `Parsed ${parserOutput.packages.length} packages and ${parserOutput.relationships.length} relationships from ${lockFileType}`,
       LogLevel.verbose,
     );
     return parserOutput;

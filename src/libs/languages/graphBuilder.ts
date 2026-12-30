@@ -1,15 +1,14 @@
-import {
-  ComponentType,
-  DependencyEdge,
-  DependencyGraph,
-  DependencyNode,
-  RelationshipType,
-  ROOT_COMPONENT_ID,
-} from '@depradar/schema';
+import { PackageEdge, PackageNode, RelationshipType, ROOT_PACKAGE_ID } from '@depradar/schema';
 import { LogLevel, Print } from '@/utils/print';
-import { stripUrlCredentials } from './utils';
+import { stripUrlCredentials } from '@/utils/url';
 
-export { ROOT_COMPONENT_ID };
+export { ROOT_PACKAGE_ID };
+
+/** The packages in a lockfile and how they depend on each other. */
+export interface DependencyGraph {
+  packages: PackageNode[];
+  relationships: PackageEdge[];
+}
 
 /**
  * When a parent reaches the same child for several reasons (a package listed in both `dependencies`
@@ -19,32 +18,31 @@ export { ROOT_COMPONENT_ID };
 const RELATIONSHIP_PRECEDENCE: Record<RelationshipType, number> = {
   [RelationshipType.BundledDependency]: 0,
   [RelationshipType.Dependency]: 1,
-  [RelationshipType.Runtime]: 2,
-  [RelationshipType.OptionalDependency]: 3,
-  [RelationshipType.PeerDependency]: 4,
-  [RelationshipType.DevDependency]: 5,
+  [RelationshipType.OptionalDependency]: 2,
+  [RelationshipType.PeerDependency]: 3,
+  [RelationshipType.DevDependency]: 4,
 };
 
-export function componentId(name: string, version: string): string {
+export function packageId(name: string, version: string): string {
   return `${name}@${version}`;
 }
 
-/** Collects the components and relationships the parsers find, deduplicated and in a stable order. */
+/** Collects the packages and relationships the parsers find, deduplicated and in a stable order. */
 export class GraphBuilder {
-  private readonly components = new Map<string, DependencyNode>();
-  private readonly relationships = new Map<string, DependencyEdge>();
+  private readonly packages = new Map<string, PackageNode>();
+  private readonly relationships = new Map<string, PackageEdge>();
   private readonly warnings = new Set<string>();
 
   /**
    * Adds a package (once) and returns its id. The version of a package installed from a URL is that
    * URL, so credentials are removed here, before they can reach the graph or the API.
    */
-  addComponent(rawName: string, rawVersion: string): string {
+  addPackage(rawName: string, rawVersion: string): string {
     const name = stripUrlCredentials(rawName);
     const version = stripUrlCredentials(rawVersion);
-    const id = componentId(name, version);
-    if (!this.components.has(id)) {
-      this.components.set(id, { id, name, version, type: ComponentType.Package });
+    const id = packageId(name, version);
+    if (!this.packages.has(id)) {
+      this.packages.set(id, { id, name, version });
     }
     return id;
   }
@@ -68,15 +66,15 @@ export class GraphBuilder {
   }
 
   build(): DependencyGraph {
-    return sortGraph({ components: [...this.components.values()], relationships: [...this.relationships.values()] });
+    return sortGraph({ packages: [...this.packages.values()], relationships: [...this.relationships.values()] });
   }
 }
 
-/** Sorts components by id and relationships by parent then child, so the same project always gives the same graph. */
+/** Sorts packages by id and relationships by parent then child, so the same project always gives the same graph. */
 export function sortGraph(graph: DependencyGraph): DependencyGraph {
   const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return {
-    components: [...graph.components].sort((a, b) => byId(a.id, b.id)),
+    packages: [...graph.packages].sort((a, b) => byId(a.id, b.id)),
     relationships: [...graph.relationships].sort((a, b) => byId(a.from, b.from) || byId(a.to, b.to)),
   };
 }

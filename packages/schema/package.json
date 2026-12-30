@@ -1,6 +1,6 @@
 {
   "name": "@depradar/schema",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "description": "Wire contract (Zod schemas and types) for the DepRadar public API",
   "homepage": "https://www.depradar.com",
   "license": "FSL-1.1-ALv2",
