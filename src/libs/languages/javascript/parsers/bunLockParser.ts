@@ -3,9 +3,9 @@ import { LockFileParser } from '../types';
 import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, DependencyFields, declaredDependencies } from '../manifest';
 import { splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
-import { requireHeader } from '../../lockFileHeader';
-import { assertNoMergeConflicts } from '../../mergeConflicts';
+import { requireHeader, warnNewerFormat } from '../../lockFileHeader';
 import { LogLevel, Print } from '@/utils/print';
+import { errorMessage } from '@/utils/errorMessage';
 
 const LOCK_FILE_NAME = 'bun.lock';
 /** The newest bun.lock lockfileVersion this parser has been tested with. */
@@ -47,22 +47,18 @@ type ResolvedPackage = {
  */
 export default class BunLockParser implements LockFileParser {
   parse(content: string): DependencyGraph {
-    assertNoMergeConflicts(content, LOCK_FILE_NAME);
     let lock: BunLock;
     try {
       lock = parseJsonWithTrailingCommas(content) as BunLock;
     } catch (error) {
-      throw new Error(`Could not parse ${LOCK_FILE_NAME}: ${error instanceof Error ? error.message : error}`, {
+      throw new Error(`Could not parse ${LOCK_FILE_NAME}: ${errorMessage(error)}`, {
         cause: error,
       });
     }
 
     requireHeader(lock.lockfileVersion ?? lock.workspaces, 'lockfileVersion', LOCK_FILE_NAME);
     if ((lock.lockfileVersion ?? 0) > LATEST_KNOWN_VERSION) {
-      Print.log(
-        `${LOCK_FILE_NAME} lockfileVersion ${lock.lockfileVersion} is newer than this version of depradar knows; the results may be incomplete`,
-        LogLevel.warn,
-      );
+      warnNewerFormat(LOCK_FILE_NAME, lock.lockfileVersion);
     }
     return new BunTraversal(lock).run();
   }

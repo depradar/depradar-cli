@@ -1,4 +1,4 @@
-import { PackageEdge, PackageNode, RelationshipType, ROOT_PACKAGE_ID } from '@depradar/schema';
+import { PackageEdge, PackageNode, RelationshipType, ROOT_PACKAGE_ID, UnresolvedPackage } from '@depradar/schema';
 import { LogLevel, Print } from '@/utils/print';
 import { stripUrlCredentials } from '@/utils/url';
 
@@ -23,6 +23,20 @@ const RELATIONSHIP_PRECEDENCE: Record<RelationshipType, number> = {
   [RelationshipType.DevDependency]: 4,
 };
 
+/** Removes credentials from a URL, and the folders from the path of a file on this machine. */
+const cleanSource = (value: string) => stripUrlCredentials(value).replace(/^file:.*[\\/]/, 'file:');
+
+/** Packages without a version as they are sent: each once, in a stable order. Being needed outside development wins. */
+export function collectUnresolved(packages: UnresolvedPackage[]): UnresolvedPackage[] {
+  const byKey = new Map<string, UnresolvedPackage>();
+  for (const { name, range: rawRange, type } of packages) {
+    const range = rawRange && cleanSource(rawRange);
+    const key = `${name}\0${range ?? ''}`;
+    if (byKey.get(key)?.type !== RelationshipType.Dependency) byKey.set(key, { name, ...(range && { range }), type });
+  }
+  return [...byKey].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, item]) => item);
+}
+
 export function packageId(name: string, version: string): string {
   return `${name}@${version}`;
 }
@@ -35,12 +49,11 @@ export class GraphBuilder {
 
   /**
    * Adds a package (once) and returns its id. The version of a package installed from a URL is that
-   * URL, so credentials are removed here, before they can reach the graph or the API. So are the
-   * folders of a package installed from a file on this machine.
+   * URL, so it is cleaned here, before it can reach the graph or the API.
    */
   addPackage(rawName: string, rawVersion: string): string {
     const name = stripUrlCredentials(rawName);
-    const version = stripUrlCredentials(rawVersion).replace(/^file:.*[\\/]/, 'file:');
+    const version = cleanSource(rawVersion);
     const id = packageId(name, version);
     if (!this.packages.has(id)) {
       this.packages.set(id, { id, name, version });

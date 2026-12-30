@@ -5,12 +5,11 @@ import { LanguageGraph } from '@depradar/schema';
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value === null || typeof value !== 'object') return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([key, item]) => [key, canonical(item)]),
-  );
+  const sorted: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (item !== undefined) sorted[key] = canonical(item);
+  }
+  return sorted;
 }
 
 /** Identifies a graph's contents, so that the server can say it already has them. Expects sorted lists. */

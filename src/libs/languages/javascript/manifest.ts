@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { parse as parseYaml } from 'yaml';
 import { RelationshipType } from '@depradar/schema';
+import { parseJson } from './utils';
 
 /** The dependency fields of a package.json, as most lockfiles also record them for each package. */
 export type DependencyFields = {
@@ -67,11 +68,7 @@ export function declaredDependencies(
 export function readManifest(dir: string): PackageManifest | undefined {
   const file = path.join(dir, 'package.json');
   if (!fs.existsSync(file)) return undefined;
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as PackageManifest;
-  } catch (error) {
-    throw new Error(`Could not parse ${file}: ${error instanceof Error ? error.message : error}`, { cause: error });
-  }
+  return parseJson<PackageManifest>(fs.readFileSync(file, 'utf8'), file);
 }
 
 export type Workspace = {
@@ -132,6 +129,7 @@ export function findWorkspaceDirs(projectDir: string, patterns: string[]): strin
   const include = patterns.filter((p) => !p.startsWith('!')).map(normalize);
   const exclude = patterns.filter((p) => p.startsWith('!')).map((p) => globToRegExp(normalize(p.slice(1))));
 
+  const hasManifest = (dir: string) => fs.existsSync(path.join(projectDir, dir, 'package.json'));
   const found = new Set<string>();
   for (const pattern of include) {
     const regExp = globToRegExp(pattern);
@@ -141,13 +139,7 @@ export function findWorkspaceDirs(projectDir: string, patterns: string[]): strin
     const maxDepth = pattern.includes('**') ? Infinity : segments.length;
 
     for (const dir of walkDirs(projectDir, base, maxDepth)) {
-      if (
-        regExp.test(dir) &&
-        !exclude.some((e) => e.test(dir)) &&
-        fs.existsSync(path.join(projectDir, dir, 'package.json'))
-      ) {
-        found.add(dir);
-      }
+      if (regExp.test(dir) && !exclude.some((e) => e.test(dir)) && hasManifest(dir)) found.add(dir);
     }
   }
   return [...found].sort();

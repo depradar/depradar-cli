@@ -7,8 +7,8 @@ import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuild
 import { DeclaredDependency, declaredDependencies, PackageManifest, readManifest, readWorkspaces } from '../manifest';
 import { parseNpmAlias, splitNameAndSpecifier, versionFromTarballUrl } from '../utils';
 import { requireHeader } from '../../lockFileHeader';
-import { assertNoMergeConflicts } from '../../mergeConflicts';
 import { LogLevel, Print } from '@/utils/print';
+import { errorMessage } from '@/utils/errorMessage';
 
 const LOCK_FILE_NAME = 'yarn.lock';
 /** The newest yarn berry lockfile format (`__metadata.version`) this parser has been tested with. */
@@ -72,7 +72,6 @@ type ParsedEntry = Record<string, unknown> & {
  */
 export default class YarnLockParser implements LockFileParser {
   parse(content: string, options: ParseOptions = {}): DependencyGraph {
-    assertNoMergeConflicts(content, LOCK_FILE_NAME);
     const lockfile = /^__metadata:/m.test(content) ? readBerryLockfile(content) : readClassicLockfile(content);
     if (!lockfile.berry && lockfile.packages.length === 0) {
       requireHeader(/^#\s*yarn lockfile v1\b/m.exec(content), '"yarn lockfile v1" comment', LOCK_FILE_NAME);
@@ -379,10 +378,7 @@ function readCatalogs(projectDir: string): Catalogs | undefined {
   try {
     config = parseYaml(fs.readFileSync(file, 'utf8'), { schema: 'failsafe' }) as typeof config;
   } catch (error) {
-    Print.log(
-      `Could not read the catalogs in ${file}: ${error instanceof Error ? error.message : error}`,
-      LogLevel.verbose,
-    );
+    Print.log(`Could not read the catalogs in ${file}: ${errorMessage(error)}`, LogLevel.verbose);
     return undefined;
   }
   const catalogs: Catalogs = new Map();
@@ -427,7 +423,7 @@ function readBerryLockfile(content: string): Lockfile {
     // The failsafe schema keeps every scalar a string (yarn 2 and 3 leave versions like 1.10 unquoted)
     parsed = parseYaml(content, { schema: 'failsafe' }) as Record<string, ParsedEntry>;
   } catch (error) {
-    throw new Error(`Could not parse ${LOCK_FILE_NAME}: ${error instanceof Error ? error.message : error}`, {
+    throw new Error(`Could not parse ${LOCK_FILE_NAME}: ${errorMessage(error)}`, {
       cause: error,
     });
   }

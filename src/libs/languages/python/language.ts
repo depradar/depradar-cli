@@ -1,24 +1,17 @@
 import fs from 'fs';
 import path from 'path';
-import {
-  Ecosystem,
-  GraphKnowledge,
-  PackageManager,
-  RuntimeName,
-  ScanErrorCode,
-  UnresolvedPackage,
-} from '@depradar/schema';
+import { Ecosystem, GraphKnowledge, PackageManager, RuntimeName, UnresolvedPackage } from '@depradar/schema';
 import { findRepositoryRoot } from '@/libs/repositoryRoot';
-import { LockFileError } from '@/utils/failure';
 import { LogLevel, Print } from '@/utils/print';
 import { DependencyGraph } from '../graphBuilder';
 import { LanguageModule } from '../types';
 import { POETRY_LOCK_FILE, readPoetryLock } from './poetryLock';
 import { isPylockFile, readPylocks } from './pylock';
-import { readPyproject } from './pyproject';
-import { readRequirementsFiles, requirementsProjectFolder } from './requirementsFiles';
+import { PYPROJECT_FILE, readPyproject } from './pyproject';
+import { readRequirementsFiles, REQUIREMENTS_FOLDER, requirementsProjectFolder } from './requirementsFiles';
 import { detectPythonVersion } from './runtime';
 import { readUvLock, UV_LOCK_FILE } from './uvLock';
+import { errorMessage } from '@/utils/errorMessage';
 
 interface PythonRead {
   graph: DependencyGraph;
@@ -47,9 +40,9 @@ function listRequirementsFiles(dir: string): string[] {
       : [];
   return [
     ...list('').filter((name) => requirementsProjectFolder('', name) !== undefined),
-    ...list('requirements')
-      .filter((name) => requirementsProjectFolder('requirements', name) !== undefined)
-      .map((name) => `requirements/${name}`),
+    ...list(REQUIREMENTS_FOLDER)
+      .filter((name) => requirementsProjectFolder(REQUIREMENTS_FOLDER, name) !== undefined)
+      .map((name) => `${REQUIREMENTS_FOLDER}/${name}`),
   ].sort();
 }
 
@@ -94,7 +87,7 @@ function detectVersion(dir: string, requiresPython: string | undefined): string 
   try {
     return detectPythonVersion(dir, requiresPython ?? readPyproject(dir)?.requiresPython);
   } catch (error) {
-    const message = error instanceof Error ? error.message : error;
+    const message = errorMessage(error);
     Print.log(`Could not detect the Python version: ${message}`, LogLevel.verbose);
     return undefined;
   }
@@ -102,48 +95,33 @@ function detectVersion(dir: string, requiresPython: string | undefined): string 
 
 export const python: LanguageModule = {
   ecosystem: Ecosystem.PyPI,
+  name: 'Python',
+  manifestFile: PYPROJECT_FILE,
+  lockFiles: [UV_LOCK_FILE, POETRY_LOCK_FILE],
+  otherSources: ['pylock.toml', 'requirements.txt'],
+  versionAdvice: 'To lock every version, use `uv pip compile` or `pip-compile`.',
   projectFolder(folder, name) {
     if (name === UV_LOCK_FILE || name === POETRY_LOCK_FILE || isPylockFile(name)) return folder;
     return requirementsProjectFolder(folder, name);
   },
   read(dir) {
-    try {
-      const read = readPackages(dir);
-      const { graph, packageManager, label, source, knows = EVERYTHING, unresolved = [], warnings = [] } = read;
-      for (const warning of warnings) Print.log(warning, LogLevel.warn);
-      Print.log(`Read ${graph.packages.length} Python packages from ${source}`, LogLevel.verbose);
-      const version = detectVersion(dir, read.requiresPython);
-      return {
-        label,
-        graph: {
-          ecosystem: Ecosystem.PyPI,
-          packageManager,
-          runtimes: version ? [{ name: RuntimeName.Python, version }] : [],
-          knows,
-          ...graph,
-          unresolved,
-        },
-      };
-    } catch (error) {
-      throw new LockFileError(
-        error instanceof Error ? error.message : String(error),
-        { error: ScanErrorCode.LockFileUnreadable },
-        { cause: error },
-      );
-    }
+    const read = readPackages(dir);
+    const { graph, packageManager, label, source, knows = EVERYTHING, unresolved = [], warnings = [] } = read;
+    for (const warning of warnings) Print.log(warning, LogLevel.warn);
+    Print.log(`Read ${graph.packages.length} Python packages from ${source}`, LogLevel.verbose);
+    const version = detectVersion(dir, read.requiresPython);
+    return {
+      label,
+      graph: {
+        ecosystem: Ecosystem.PyPI,
+        packageManager,
+        runtimes: version ? [{ name: RuntimeName.Python, version }] : [],
+        knows,
+        ...graph,
+        unresolved,
+      },
+    };
   },
-  covers(dir) {
-    try {
-      return new Set(readPackages(dir).folders.map((folder) => path.posix.normalize(folder).replace(/\/$/, '')));
-    } catch {
-      return undefined;
-    }
-  },
-  declaresDependencies(dir) {
-    try {
-      return (readPyproject(dir)?.dependencies.length ?? 0) > 0;
-    } catch {
-      return false;
-    }
-  },
+  covers: (dir) => new Set(readPackages(dir).folders.map((folder) => path.posix.normalize(folder).replace(/\/$/, ''))),
+  declaresDependencies: (dir) => (readPyproject(dir)?.dependencies.length ?? 0) > 0,
 };

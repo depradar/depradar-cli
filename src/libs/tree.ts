@@ -3,6 +3,7 @@ import { findProjects } from '@/libs/projects';
 import { missingProjectError } from '@/libs/missingProject';
 import { LogLevel, Print } from '@/utils/print';
 import { buildTreeFromGraph } from '@/utils/treeBuilder';
+import { errorMessage } from '@/utils/errorMessage';
 
 /**
  * Prints the dependency tree of the project in the working directory, once for each language it uses.
@@ -21,7 +22,7 @@ export function tree(): boolean {
     }
     return true;
   } catch (error) {
-    Print.log(`Tree command failed: ${error instanceof Error ? error.message : error}`, LogLevel.error);
+    Print.log(`Tree command failed: ${errorMessage(error)}`, LogLevel.error);
     return false;
   }
 }

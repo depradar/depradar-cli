@@ -1,13 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 import { GraphKnowledge, RelationshipType, UnresolvedPackage } from '@depradar/schema';
-import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../graphBuilder';
+import { listFirst } from '@/utils/format';
+import { toPosix } from '@/utils/path';
+import { collectUnresolved, DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../graphBuilder';
 import { assertNoMergeConflicts } from '../mergeConflicts';
 import { normalizeName } from './names';
 import { exactVersion, parseRequirement } from './requirement';
 import { readSource } from './source';
 
-const REQUIREMENTS_FOLDER = 'requirements';
+export const REQUIREMENTS_FOLDER = 'requirements';
 const FILE_NAME = /^(?:requirements(?:[-_.].+)?|.+[-_.]requirements)\.txt$/i;
 const DEV_WORD = /(?:^|[-_.])(?:dev|develop|development|tests?|testing|lint|linting|docs?|ci|local)(?:[-_.]|$)/i;
 /** Constraints say which version to use if something asks for a package, not that anything does. */
@@ -15,9 +17,10 @@ const CONSTRAINTS_WORD = /(?:^|[-_.])constraints?(?:[-_.]|$)/i;
 
 /** The folder of the project a requirements file belongs to, or undefined if it isn't one. */
 export function requirementsProjectFolder(folder: string, name: string): string | undefined {
-  if (CONSTRAINTS_WORD.test(name)) return undefined;
+  // First, because this is asked of every file in the repository
+  if (!/\.txt$/i.test(name) || CONSTRAINTS_WORD.test(name)) return undefined;
   const segments = folder.split('/');
-  if (segments.at(-1) === REQUIREMENTS_FOLDER && /\.txt$/i.test(name)) return segments.slice(0, -1).join('/');
+  if (segments.at(-1) === REQUIREMENTS_FOLDER) return segments.slice(0, -1).join('/');
   return FILE_NAME.test(name) ? folder : undefined;
 }
 
@@ -117,22 +120,19 @@ function readText(file: string): string {
   return text;
 }
 
-export interface RequirementsRead {
-  graph: DependencyGraph;
-  knows: GraphKnowledge;
-  unresolved: UnresolvedPackage[];
+interface CollectedFiles {
+  /** The files that ask for packages, by path. */
+  included: Map<string, RequirementsFile>;
+  /** Versions from constraints files, by package. */
+  pins: Map<string, string>;
   /** Folders of the repository that the files install, relative to `dir`. */
   folders: string[];
   /** What couldn't be read, for people. */
   warnings: string[];
 }
 
-/**
- * Reads the requirements files of a project as one graph.
- * @param files relative to `dir`, with forward slashes.
- * @param boundary a folder that included files have to be in, such as the root of the repository.
- */
-export function readRequirementsFiles(dir: string, files: string[], boundary: string): RequirementsRead {
+/** Reads the files, and any they include or take versions from. */
+function collectFiles(dir: string, files: string[], boundary: string): CollectedFiles {
   const parsed = new Map<string, RequirementsFile>();
   const load = (file: string): RequirementsFile | undefined => {
     const known = parsed.get(file);
@@ -148,14 +148,10 @@ export function readRequirementsFiles(dir: string, files: string[], boundary: st
     return result;
   };
 
-  const nameOf = (file: string) => path.relative(dir, file).split(path.sep).join('/');
-  const warnings: string[] = [];
-
-  // Every file in the folder is read, and any they include from elsewhere
+  const nameOf = (file: string) => toPosix(path.relative(dir, file));
+  const collected: CollectedFiles = { included: new Map(), pins: new Map(), folders: [], warnings: [] };
+  const { included, pins, folders, warnings } = collected;
   const queue = files.map((file) => ({ file: path.join(dir, file), label: file }));
-  const included = new Set<string>();
-  const pins = new Map<string, string>();
-  const folders: string[] = [];
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     const { file, label } = next;
     if (included.has(file)) continue;
@@ -164,11 +160,10 @@ export function readRequirementsFiles(dir: string, files: string[], boundary: st
       warnings.push(`${label} could not be read, so packages may be missing`);
       continue;
     }
-    included.add(file);
+    included.set(file, content);
     if (content.unread.length > 0) {
-      const lines = `line${content.unread.length === 1 ? '' : 's'} ${content.unread.slice(0, 5).join(', ')}`;
-      const more = content.unread.length > 5 ? ` and ${content.unread.length - 5} more` : '';
-      warnings.push(`${label}: could not read ${lines}${more}, so packages may be missing`);
+      const lines = `line${content.unread.length === 1 ? '' : 's'} ${listFirst(content.unread, 5)}`;
+      warnings.push(`${label}: could not read ${lines}, so packages may be missing`);
     }
     for (const folder of content.folders) folders.push(nameOf(path.resolve(path.dirname(file), folder)) || '.');
     for (const other of content.includes) {
@@ -184,27 +179,42 @@ export function readRequirementsFiles(dir: string, files: string[], boundary: st
       }
     }
   }
+  return collected;
+}
+
+export interface RequirementsRead extends Pick<CollectedFiles, 'folders' | 'warnings'> {
+  graph: DependencyGraph;
+  knows: GraphKnowledge;
+  unresolved: UnresolvedPackage[];
+}
+
+/**
+ * Reads the requirements files of a project as one graph.
+ * @param files relative to `dir`, with forward slashes.
+ * @param boundary a folder that included files have to be in, such as the root of the repository.
+ */
+export function readRequirementsFiles(dir: string, files: string[], boundary: string): RequirementsRead {
+  const { included, pins, folders, warnings } = collectFiles(dir, files, boundary);
   if (included.size === 0) throw new Error(`Could not read ${files.join(', ') || 'any requirements file'}`);
 
+  const lines = [...included.values()].flatMap((file) => file.lines);
+  // Files that only install code from the repository don't say what that code needs
+  const compiled =
+    (folders.length === 0 || lines.length > 0) && lines.every(({ via, viaProject }) => via.length > 0 || viaProject);
+
   const builder = new GraphBuilder();
-  const unresolved = new Map<string, UnresolvedPackage>();
+  const unresolved: UnresolvedPackage[] = [];
   const ids = new Map<string, Set<string>>();
   const placed: { id: string; line: Line; type: RelationshipType }[] = [];
-  // Files that only install code from the repository don't say what that code needs
-  let compiled = folders.length === 0 || [...included].some((file) => parsed.get(file)!.lines.length > 0);
-  for (const file of [...included].sort()) {
+  for (const [file, content] of [...included].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const type = DEV_WORD.test(path.basename(file, path.extname(file)))
       ? RelationshipType.DevDependency
       : RelationshipType.Dependency;
-    for (const line of parsed.get(file)!.lines) {
+    for (const line of content.lines) {
       const { name, range } = line;
-      if (line.via.length === 0 && !line.viaProject) compiled = false;
       const version = line.version ?? pins.get(name);
       if (!version) {
-        const key = `${name}\0${range}`;
-        if (unresolved.get(key)?.type !== RelationshipType.Dependency) {
-          unresolved.set(key, { name, ...(range && { range }), type });
-        }
+        unresolved.push({ name, ...(range && { range }), type });
         continue;
       }
       const id = builder.addPackage(name, version);
@@ -230,9 +240,7 @@ export function readRequirementsFiles(dir: string, files: string[], boundary: st
       devDependencies: true,
       complete: compiled && warnings.length === 0,
     },
-    unresolved: [...unresolved.values()].sort((a, b) =>
-      `${a.name}\0${a.range ?? ''}` < `${b.name}\0${b.range ?? ''}` ? -1 : 1,
-    ),
+    unresolved: collectUnresolved(unresolved),
     folders,
     warnings,
   };

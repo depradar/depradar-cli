@@ -123,9 +123,8 @@ jobs:
       - name: Build
         run: |
           tar -xzf program/depradar-linux-x64.tar.gz -C program
-          pipx run --spec uv==0.14.0 uv build python --out-dir release
-          DEPRADAR_PROGRAM_DIR="$PWD/program/depradar-linux-x64" \
-            pipx run --spec uv==0.14.0 uv build python --wheel --out-dir release
+          scripts/build-wheel.sh
+          scripts/build-wheel.sh program/depradar-linux-x64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: launcher

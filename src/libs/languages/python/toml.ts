@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { parse } from 'smol-toml';
 import { assertNoMergeConflicts } from '../mergeConflicts';
+import { errorMessage } from '@/utils/errorMessage';
 
 type Table = Record<string, unknown>;
 
@@ -18,7 +19,7 @@ export function readToml(file: string, name: string): Table {
   try {
     return parse(content);
   } catch (error) {
-    throw new Error(`Could not parse ${name}: ${error instanceof Error ? error.message.split('\n')[0] : error}`, {
+    throw new Error(`Could not parse ${name}: ${errorMessage(error).split('\n')[0]}`, {
       cause: error,
     });
   }

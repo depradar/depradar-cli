@@ -6,7 +6,7 @@ import { normalizeName } from './names';
 import { parseRequirement } from './requirement';
 import { asString, asTable, isTable, readToml, strings } from './toml';
 
-const PYPROJECT = 'pyproject.toml';
+export const PYPROJECT_FILE = 'pyproject.toml';
 const MAIN_GROUP = 'main';
 
 export interface Pyproject {
@@ -40,9 +40,9 @@ function fromPoetryTable(value: unknown, type: RelationshipType): RootDependency
 
 /** Reads what a pyproject.toml declares, in the standard tables and Poetry's. Undefined when there is none. */
 export function readPyproject(dir: string): Pyproject | undefined {
-  const file = path.join(dir, PYPROJECT);
+  const file = path.join(dir, PYPROJECT_FILE);
   if (!fs.existsSync(file)) return undefined;
-  const document = readToml(file, PYPROJECT);
+  const document = readToml(file, PYPROJECT_FILE);
   const project = asTable(document.project);
   const poetry = asTable(asTable(document.tool).poetry);
   const poetryDependencies = asTable(poetry.dependencies);

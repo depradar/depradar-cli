@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { missingProjectError } from '@/libs/missingProject';
 import { LogLevel, Print } from '@/utils/print';
 import { LOCK_FILE_PRIORITY, PACKAGE_MANAGER_BY_LOCK_FILE } from './constants';
 import { parserByLockFileName } from './parserRegistry';
 import { LockFileType } from './enums';
 import { detectNodeRuntime, NodeRuntime } from './runtime';
-import { LockFileError } from '@/utils/failure';
 import { DependencyGraph } from '../graphBuilder';
-import { PackageManager, ScanErrorCode } from '@depradar/schema';
+import { assertNoMergeConflicts } from '../mergeConflicts';
+import { PackageManager } from '@depradar/schema';
+import { errorMessage } from '@/utils/errorMessage';
 
 export default class LockFile {
   public readonly lockFileType: LockFileType;
@@ -17,8 +17,8 @@ export default class LockFile {
   /** The Node.js version the project declares, if it does. */
   public readonly runtime: NodeRuntime | undefined;
 
-  /** Finds and parses the lockfile in `projectDir` (the working directory by default). */
-  constructor(private readonly projectDir: string = process.cwd()) {
+  /** Finds and parses the lockfile in `projectDir`. */
+  constructor(private readonly projectDir: string) {
     const lockFileType = this.findLockFile();
     this.lockFileType = lockFileType;
     this.packageManager = PACKAGE_MANAGER_BY_LOCK_FILE[lockFileType];
@@ -29,7 +29,7 @@ export default class LockFile {
   private findLockFile(): LockFileType {
     const found = LOCK_FILE_PRIORITY.filter((name) => fs.existsSync(path.join(this.projectDir, name)));
 
-    if (found.length === 0) throw missingProjectError(this.projectDir);
+    if (found.length === 0) throw new Error('No lock file found');
 
     const [lockFileType, ...others] = found;
     Print.log(`Lock file found: ${lockFileType}`, LogLevel.verbose);
@@ -56,27 +56,16 @@ export default class LockFile {
       );
       return runtime;
     } catch (error) {
-      const message = error instanceof Error ? error.message : error;
+      const message = errorMessage(error);
       Print.log(`Could not detect the Node.js version: ${message}`, LogLevel.verbose);
       return undefined;
     }
   }
 
   private readGraph(lockFileType: LockFileType): DependencyGraph {
-    try {
-      return this.parseLockFile(lockFileType, fs.readFileSync(path.join(this.projectDir, lockFileType), 'utf8'));
-    } catch (error) {
-      throw new LockFileError(
-        error instanceof Error ? error.message : String(error),
-        { error: ScanErrorCode.LockFileUnreadable },
-        { cause: error },
-      );
-    }
-  }
-
-  private parseLockFile(lockFileType: LockFileType, lockFileContent: string): DependencyGraph {
-    const parser = parserByLockFileName[lockFileType];
-    const parserOutput = parser.parse(lockFileContent, { projectDir: this.projectDir });
+    const content = fs.readFileSync(path.join(this.projectDir, lockFileType), 'utf8');
+    assertNoMergeConflicts(content, lockFileType);
+    const parserOutput = parserByLockFileName[lockFileType].parse(content, { projectDir: this.projectDir });
     Print.log(
       `Parsed ${parserOutput.packages.length} packages and ${parserOutput.relationships.length} relationships from ${lockFileType}`,
       LogLevel.verbose,

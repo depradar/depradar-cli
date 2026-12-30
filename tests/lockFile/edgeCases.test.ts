@@ -1,5 +1,4 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { RelationshipType } from '@depradar/schema';
 import PackageLockParser from '@/libs/languages/javascript/parsers/packageLockParser';
@@ -11,6 +10,7 @@ import YarnLockParser, {
 import BunLockParser, { parseJsonWithTrailingCommas } from '@/libs/languages/javascript/parsers/bunLockParser';
 import { LogLevel, Print } from '@/utils/print';
 import { edgeStrings, FIXTURES_DIR } from './fixtures';
+import { tempProject } from '../tempProject';
 
 /**
  * Cases the generated fixtures cannot easily reach (out-of-date or damaged lockfiles, unusual
@@ -25,15 +25,6 @@ afterEach(() => log.mockRestore());
 
 const warnings = () =>
   log.mock.calls.filter(([, level]) => level === LogLevel.warn).map(([message]) => String(message));
-
-function tempProject(files: Record<string, unknown>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
-  for (const [file, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), typeof content === 'string' ? content : JSON.stringify(content));
-  }
-  return dir;
-}
 
 const npmLock = (packages: Record<string, unknown>, lockfileVersion = 3) =>
   JSON.stringify({ name: 'project', lockfileVersion, packages });
@@ -136,12 +127,9 @@ describe('PackageLockParser', () => {
     expect(warnings()[0]).toMatch(/lockfileVersion 4 is newer/);
   });
 
-  it('names the file in errors for invalid JSON and merge conflicts', () => {
+  it('names the file in errors for invalid JSON', () => {
     expect(() => new PackageLockParser('npm-shrinkwrap.json').parse('{ "packages": ')).toThrow(
       /^Could not parse npm-shrinkwrap.json/,
-    );
-    expect(() => parser.parse('{\n<<<<<<< HEAD\n  "a": 1\n=======\n  "a": 2\n>>>>>>> main\n}')).toThrow(
-      'package-lock.json contains unresolved git merge conflicts',
     );
   });
 });
@@ -210,9 +198,8 @@ describe('PnpmLockParser', () => {
     expect(graph.packages.map((c) => c.id)).toEqual(['a@1.10']);
   });
 
-  it('rejects malformed YAML and merge conflicts', () => {
+  it('rejects malformed YAML', () => {
     expect(() => parser.parse('importers:\n  .: [unclosed')).toThrow(/^Could not parse pnpm-lock.yaml/);
-    expect(() => parser.parse("lockfileVersion: '9.0'\n<<<<<<< HEAD\n>>>>>>> main\n")).toThrow(/merge conflicts/);
   });
 });
 

@@ -4,10 +4,12 @@ import path from 'path';
 import { Ecosystem, ROOT_PROJECT_PATH } from '@depradar/schema';
 import { findRepositoryRoot } from '@/libs/repositoryRoot';
 import { UsageError } from '@/utils/failure';
+import { splitPath, toPosix } from '@/utils/path';
 import { LogLevel, Print } from '@/utils/print';
 import { LANGUAGES } from './languages';
 import { LanguageModule } from './languages/types';
 import { UNSUPPORTED_PROJECT_FILES } from './missingProject';
+import { errorMessage } from '@/utils/errorMessage';
 
 /** Folders whose projects are for testing or copied from elsewhere, so they don't describe what the team ships. */
 const SKIPPED_FOLDERS = new Set([
@@ -42,12 +44,6 @@ const GENERATED_FOLDERS = new Set([
 /** Marks a Python virtual environment, whatever its name. */
 const VIRTUAL_ENVIRONMENT_FILE = 'pyvenv.cfg';
 
-/** Files that declare dependencies without saying which versions are installed. */
-const MANIFESTS: Readonly<Record<string, Ecosystem>> = {
-  'package.json': Ecosystem.NPM,
-  'pyproject.toml': Ecosystem.PyPI,
-};
-
 const MAX_FILE_LIST_BYTES = 512 * 1024 * 1024;
 
 export interface FoundProject {
@@ -72,8 +68,6 @@ export interface FoundProjects {
   /** Whether part of the repository wasn't looked at, so a missing project may still exist. */
   partial: boolean;
 }
-
-const toPosix = (value: string) => value.split(path.sep).join('/');
 
 interface FileList {
   /** Relative to the folder being scanned, with forward slashes. */
@@ -143,7 +137,7 @@ function walkFiles(cwd: string): FileList {
     try {
       entries = fs.readdirSync(path.join(cwd, folder), { withFileTypes: true });
     } catch (error) {
-      Print.log(`Could not look in ${folder || '.'}: ${error instanceof Error ? error.message : error}`, LogLevel.warn);
+      Print.log(`Could not look in ${folder || '.'}: ${errorMessage(error)}`, LogLevel.warn);
       list.partial = true;
       continue;
     }
@@ -167,7 +161,7 @@ function describeGitError(error: unknown): string {
   const [firstLine] = String(stderr ?? '')
     .trim()
     .split('\n');
-  return firstLine || (error instanceof Error ? error.message : String(error));
+  return firstLine || errorMessage(error);
 }
 
 /** The files to look for projects in, from Git when `cwd` is in a repository. */
@@ -192,8 +186,8 @@ function listFiles(cwd: string, isRepository: boolean): FileList {
 
 /** The folder of the project that a file is the lockfile of, or undefined if it isn't one. */
 function projectFolderOf(language: LanguageModule, file: string): string | undefined {
-  const slash = file.lastIndexOf('/');
-  return language.projectFolder(slash === -1 ? '' : file.slice(0, slash), file.slice(slash + 1));
+  const { folder, name } = splitPath(file);
+  return language.projectFolder(folder, name);
 }
 
 /** An `--exclude` value as a path relative to `cwd`. */
@@ -206,6 +200,54 @@ function normalizeExclude(value: string, cwd: string): string {
 }
 
 const isWithin = (folder: string, parent: string) => folder === parent || folder.startsWith(`${parent}/`);
+
+/** The languages with a lockfile in each folder. */
+type ProjectsByFolder = Map<string, Set<LanguageModule>>;
+
+interface Manifest {
+  folder: string;
+  language: LanguageModule;
+}
+
+/** What `check` returns, or `fallback` when it can't read a file. Scanning the project itself is what reports that. */
+function orElse<T>(fallback: T, check: () => T): T {
+  try {
+    return check();
+  } catch {
+    return fallback;
+  }
+}
+
+/** Folders whose manifest asks for packages that no lockfile covers, in them or above. */
+function findUnlocked(cwd: string, found: ProjectsByFolder, manifests: Manifest[]): string[] {
+  const coverage = new Map<string, ReadonlySet<string> | undefined>();
+  // A workspace member has no lockfile of its own, because the one above covers it
+  const isCovered = (language: LanguageModule, above: string, folder: string) => {
+    const key = `${language.ecosystem}\0${above}`;
+    if (!coverage.has(key)) {
+      coverage.set(
+        key,
+        orElse(undefined, () => language.covers(path.join(cwd, above))),
+      );
+    }
+    // Without an answer it gets the benefit of the doubt
+    return coverage.get(key)?.has(above ? folder.slice(above.length + 1) : folder) ?? true;
+  };
+  const isLocked = ({ folder, language }: Manifest): boolean => {
+    if (found.get(folder)?.has(language)) return true;
+    for (let above = folder; above !== '';) {
+      above = splitPath(above).folder;
+      if (found.get(above)?.has(language) && isCovered(language, above, folder)) return true;
+    }
+    return false;
+  };
+  const unlocked = manifests.filter(
+    (manifest) =>
+      !isLocked(manifest) &&
+      orElse(false, () => manifest.language.declaresDependencies(path.join(cwd, manifest.folder))),
+  );
+  return [...new Set(unlocked.map(({ folder }) => folder))];
+}
 
 /**
  * Finds every project at or below `cwd`. A project is a folder that holds a lockfile the CLI can read, whatever
@@ -221,28 +263,25 @@ export function findProjects({
 
   const isSkipped = (folder: string) => folder.split('/').some((segment) => SKIPPED_FOLDERS.has(segment));
   const isExcluded = (folder: string) => excluded.some((parent) => isWithin(folder, parent));
+  const isLeftOut = (folder: string) => isSkipped(folder) || isExcluded(folder);
   const toPath = (folder: string) => [prefix, folder].filter(Boolean).join('/') || ROOT_PROJECT_PATH;
 
-  const found = new Map<string, Set<LanguageModule>>();
-  const manifests: { folder: string; ecosystem: Ecosystem }[] = [];
+  const found: ProjectsByFolder = new Map();
+  const manifests: Manifest[] = [];
   const unsupported: { language: string; ecosystem?: Ecosystem; folder: string }[] = [];
   const { files, ...list } = listFiles(cwd, repositoryRoot !== undefined);
   for (const file of files) {
-    const slash = file.lastIndexOf('/');
-    const name = file.slice(slash + 1);
-    const folder = slash === -1 ? '' : file.slice(0, slash);
-    const other = Object.hasOwn(UNSUPPORTED_PROJECT_FILES, name) ? UNSUPPORTED_PROJECT_FILES[name] : undefined;
-    if (other && !isSkipped(folder) && !isExcluded(folder)) {
-      unsupported.push({ ...other, folder });
-    }
-    if (Object.hasOwn(MANIFESTS, name) && !isSkipped(folder) && !isExcluded(folder)) {
-      manifests.push({ folder, ecosystem: MANIFESTS[name] });
-    }
+    const { folder, name } = splitPath(file);
     for (const language of LANGUAGES) {
       const projectFolder = language.projectFolder(folder, name);
       if (projectFolder === undefined) continue;
       found.set(projectFolder, (found.get(projectFolder) ?? new Set()).add(language));
     }
+    if (isLeftOut(folder)) continue;
+    if (Object.hasOwn(UNSUPPORTED_PROJECT_FILES, name)) {
+      unsupported.push({ ...UNSUPPORTED_PROJECT_FILES[name], folder });
+    }
+    for (const language of LANGUAGES) if (name === language.manifestFile) manifests.push({ folder, language });
   }
 
   // A Pipfile beside a requirements.txt that was read, say, isn't worth mentioning
@@ -256,32 +295,17 @@ export function findProjects({
   const foldersOf = (lockFiles: string[]) => {
     const folders = lockFiles.flatMap((file) => LANGUAGES.map((language) => projectFolderOf(language, file)));
     return [...new Set(folders)].filter(
-      (folder) => folder !== undefined && !found.has(folder) && !isSkipped(folder) && !isExcluded(folder),
+      (folder) => folder !== undefined && !found.has(folder) && !isLeftOut(folder),
     ) as string[];
   };
   const ignored = foldersOf(list.ignored);
   const notCheckedOut = foldersOf(list.missing);
 
-  // A workspace member has no lockfile of its own, because the one above covers it
-  const covered = new Map<string, ReadonlySet<string> | undefined>();
-  const covers = (language: LanguageModule, above: string, folder: string) => {
-    const key = `${language.ecosystem}\0${above}`;
-    if (!covered.has(key)) covered.set(key, language.covers(path.join(cwd, above)));
-    // Without an answer it gets the benefit of the doubt
-    return covered.get(key)?.has(above ? folder.slice(above.length + 1) : folder) ?? true;
-  };
-  const isLocked = (folder: string, ecosystem: Ecosystem): boolean => {
-    const language = LANGUAGES.find((candidate) => candidate.ecosystem === ecosystem)!;
-    if (found.get(folder)?.has(language)) return true;
-    for (let above = folder; above !== '';) {
-      above = above.slice(0, Math.max(above.lastIndexOf('/'), 0));
-      if (found.get(above)?.has(language) && covers(language, above, folder)) return true;
-    }
-    return !language.declaresDependencies(path.join(cwd, folder));
-  };
-  const unlocked = manifests.filter(
-    ({ folder, ecosystem }) =>
-      !ignored.includes(folder) && !notCheckedOut.includes(folder) && !isLocked(folder, ecosystem),
+  const mentioned = new Set([...ignored, ...notCheckedOut]);
+  const unlocked = findUnlocked(
+    cwd,
+    found,
+    manifests.filter(({ folder }) => !mentioned.has(folder)),
   );
 
   const projects: FoundProject[] = [];
@@ -302,7 +326,7 @@ export function findProjects({
     projects,
     skipped,
     unsupported: [...unread].map(([language, paths]) => ({ language, paths: [...paths].sort() })),
-    unlocked: [...new Set(unlocked.map(({ folder }) => toPath(folder)))].sort(),
+    unlocked: unlocked.map(toPath).sort(),
     ignored: ignored.map(toPath).sort(),
     notCheckedOut: notCheckedOut.map(toPath).sort(),
     partial: prefix !== '' || excluded.length > 0 || list.partial || list.missing.length > 0,

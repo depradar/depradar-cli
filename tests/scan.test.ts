@@ -135,7 +135,6 @@ describe('scan', () => {
 
     expect(await scan()).toBe(true);
     expect(api.uploads()[0].graphs[0].packageManager).toBe(PackageManager.Npm);
-    process.chdir(originalCwd);
   });
 
   describe('with several projects', () => {
@@ -165,6 +164,24 @@ describe('scan', () => {
       expect(await scan()).toBe(true);
       expect(api.uploads().map((upload) => upload.path)).toEqual(['apps/web']);
       expect(printed('info')).toMatch(/\(root\) +npm +25 packages +unchanged/);
+    });
+
+    it('uploads several at once, and still reports them in order', async () => {
+      const failing = [...Array(6)].map((_, i) => () => apiError(400, 'invalid_request', `Problem ${i}`));
+      const dir = tempProject();
+      for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) addFixture(dir, NPM, name);
+      process.chdir(dir);
+      const api = mockApi({ upload: failing });
+
+      expect(await scan()).toBe(false);
+      expect(
+        api
+          .uploads()
+          .map(({ path }) => path)
+          .sort(),
+      ).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+      const lines = output.warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('rejected'));
+      expect(lines.map((line) => line[0])).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     });
 
     it('leaves DepRadar to finish the scan when everything was uploaded', async () => {
@@ -218,7 +235,6 @@ describe('scan', () => {
     expect(api.uploads().map((upload) => upload.path)).toEqual(['.']);
     expect(printed('warn')).toMatch(/Could not read broken: .*package-lock\.json/);
     expect(printed('info')).toMatch(/broken +not read +0 packages +could not be read/);
-    process.chdir(originalCwd);
   });
 
   describe('with a lockfile it cannot read', () => {
@@ -270,7 +286,6 @@ describe('scan', () => {
     expect(api.uploads()[0].graphs.map(({ ecosystem }) => ecosystem)).toEqual(['npm', 'PyPI']);
     expect(printed('info')).toMatch(/\(root\) +npm, pip +26 packages +updated/);
     expect(printed('warn')).toContain("(root): 1 of 27 packages has no exact version, so DepRadar can't check it.");
-    process.chdir(originalCwd);
   });
 
   it('sends the branch a pull request will be merged into', async () => {
@@ -310,6 +325,7 @@ describe('scan', () => {
     mockApi({ upload: [() => json({ message: 'Rate limited', rateLimited: true })] });
     expect(await scan()).toBe(true);
     expect(printed('info')).toMatch(/rate limited/);
+    expect(printed('warn')).toContain('Rate limited');
   });
 
   it('uses DEPRADAR_API_KEY when no key is passed', async () => {

@@ -2,12 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import { Ecosystem, ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
 import { LockFileError } from '@/utils/failure';
-import { BUN_BINARY_LOCK_FILE, LOCK_FILE_PRIORITY } from './languages/javascript/constants';
-import { POETRY_LOCK_FILE } from './languages/python/poetryLock';
-import { UV_LOCK_FILE } from './languages/python/uvLock';
+import { LANGUAGES } from './languages';
+import { BUN_BINARY_LOCK_FILE } from './languages/javascript/constants';
+import { PYPROJECT_FILE } from './languages/python/pyproject';
+import { findRepositoryRoot } from './repositoryRoot';
 
-const PYPROJECT = 'pyproject.toml';
-const LOCK_FILES = [...LOCK_FILE_PRIORITY, UV_LOCK_FILE, POETRY_LOCK_FILE];
+const LOCK_FILES = LANGUAGES.flatMap(({ lockFiles }) => lockFiles);
 
 type UnsupportedProject = { language: string; packageManager: UnsupportedPackageManager; ecosystem?: Ecosystem };
 
@@ -44,7 +44,7 @@ function detectUnsupportedPackageManager(projectDir: string): UnsupportedPackage
   if (fs.existsSync(path.join(projectDir, 'package.json'))) return undefined;
   return (
     findUnsupportedProject(projectDir)?.packageManager ??
-    (fs.existsSync(path.join(projectDir, PYPROJECT)) ? UnsupportedPackageManager.PythonUnknown : undefined)
+    (fs.existsSync(path.join(projectDir, PYPROJECT_FILE)) ? UnsupportedPackageManager.PythonUnknown : undefined)
   );
 }
 
@@ -53,16 +53,14 @@ function detectUnsupportedPackageManager(projectDir: string): UnsupportedPackage
  * repository, because a lock file above that belongs to something else.
  */
 function findLockFileAbove(projectDir: string): { name: string; directory: string } | undefined {
-  let found: { name: string; directory: string } | undefined;
-  let directory = path.resolve(projectDir);
-  while (!fs.existsSync(path.join(directory, '.git'))) {
-    const parent = path.dirname(directory);
-    if (parent === directory) return undefined;
-    directory = parent;
+  const root = findRepositoryRoot(projectDir);
+  if (!root) return undefined;
+  for (let directory = path.resolve(projectDir); directory !== root;) {
+    directory = path.dirname(directory);
     const name = LOCK_FILES.find((candidate) => fs.existsSync(path.join(directory, candidate)));
-    if (name) found ??= { name, directory: path.relative(projectDir, directory) };
+    if (name) return { name, directory: path.relative(projectDir, directory) };
   }
-  return found;
+  return undefined;
 }
 
 function nextStep(projectDir: string): string {
@@ -80,7 +78,7 @@ function nextStep(projectDir: string): string {
     return `This looks like a ${unsupported.language} project (${unsupported.file}), which DepRadar can't scan yet.`;
   }
 
-  if (fs.existsSync(path.join(projectDir, PYPROJECT))) {
+  if (fs.existsSync(path.join(projectDir, PYPROJECT_FILE))) {
     return 'Run `uv lock` or `poetry lock` to create one, and commit it.';
   }
 
@@ -91,8 +89,9 @@ function nextStep(projectDir: string): string {
 function describeMissingLockFile(projectDir: string): string {
   return [
     'No lock file found. DepRadar scans projects that have one of these:',
-    `   JavaScript and TypeScript: ${LOCK_FILE_PRIORITY.join(', ')}`,
-    `   Python: ${UV_LOCK_FILE}, ${POETRY_LOCK_FILE}, pylock.toml, requirements.txt`,
+    ...LANGUAGES.map(
+      ({ name, lockFiles, otherSources = [] }) => `   ${name}: ${[...lockFiles, ...otherSources].join(', ')}`,
+    ),
     nextStep(projectDir),
   ].join('\n');
 }

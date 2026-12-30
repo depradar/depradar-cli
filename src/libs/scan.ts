@@ -3,7 +3,6 @@ import {
   LanguageGraph,
   MAX_PROJECTS,
   ProjectAction,
-  ROOT_PROJECT_PATH,
   ScanCreateRequest,
   ScanErrorCode,
 } from '@depradar/schema';
@@ -15,9 +14,18 @@ import { LANGUAGES } from '@/libs/languages';
 import { missingProjectError } from '@/libs/missingProject';
 import { findProjects, FoundProject, FoundProjects } from '@/libs/projects';
 import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
-import { checkVulnerabilities, reportUnavailable, resolveGate, VulnerabilityGate } from '@/libs/vulnerabilityGate';
+import {
+  checkVulnerabilities,
+  GateResult,
+  reportUnavailable,
+  resolveGate,
+  VulnerabilityGate,
+} from '@/libs/vulnerabilityGate';
 import { ReportableFailure, reportableFailure, reportFailure, ScanError } from '@/utils/failure';
 import { LogLevel, Print } from '@/utils/print';
+import { errorMessage } from '@/utils/errorMessage';
+import { displayPath, listFirst } from '@/utils/format';
+import { runInPool } from '@/utils/pool';
 
 export interface ScanOptions {
   apiKey?: string;
@@ -70,29 +78,26 @@ interface ReadProject {
   messages: string[];
 }
 
-const displayPath = (path: string) => (path === ROOT_PROJECT_PATH ? '(root)' : path);
 const countOf = (count: number, noun: string) => `${count.toLocaleString('en-GB')} ${noun}${count === 1 ? '' : 's'}`;
 const packageCount = (project: ReadProject) => project.graphs.reduce((sum, graph) => sum + graph.packages.length, 0);
 
 /** Reads every language of a project. One that can't be read doesn't stop the others. */
 function readProject({ path, dir, languages }: FoundProject): ReadProject {
-  const project: ReadProject = { path, label: '', graphs: [], failures: [], messages: [] };
   const labels: string[] = [];
+  const graphs: ReadProject['graphs'] = [];
+  const failures: ReadProject['failures'] = [];
+  const messages: string[] = [];
   for (const language of languages) {
     try {
       const { graph, label } = language.read(dir);
-      project.graphs.push(graph);
+      graphs.push(graph);
       labels.push(label);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      project.messages.push(`Could not read ${displayPath(path)}: ${message}`);
-      project.failures.push({
-        ecosystem: language.ecosystem,
-        error: reportableFailure(error)?.error ?? ScanErrorCode.Unexpected,
-      });
+      messages.push(`Could not read ${displayPath(path)}: ${errorMessage(error)}`);
+      failures.push({ ecosystem: language.ecosystem, error: ScanErrorCode.LockFileUnreadable });
     }
   }
-  return { ...project, label: labels.join(', ') };
+  return { path, label: labels.join(', '), graphs, failures, messages };
 }
 
 /** `rows` as lines with their columns lined up. */
@@ -103,12 +108,7 @@ function table(rows: string[][]): string {
     .join('\n');
 }
 
-const LISTED = 10;
-
-function listPaths(paths: string[]): string {
-  const listed = paths.slice(0, LISTED).map(displayPath).join(', ');
-  return paths.length > LISTED ? `${listed} and ${paths.length - LISTED} more` : listed;
-}
+const listPaths = (paths: string[]) => listFirst(paths.map(displayPath), 10);
 
 /** Says which projects have packages that can't be checked, because nothing says which version they use. */
 function warnAboutUnresolved(projects: ReadProject[]): void {
@@ -116,16 +116,29 @@ function warnAboutUnresolved(projects: ReadProject[]): void {
     const names = new Set(project.graphs.flatMap(({ unresolved }) => unresolved.map(({ name }) => name)));
     if (names.size === 0) continue;
     const total = names.size + packageCount(project);
+    const advice = LANGUAGES.flatMap(({ ecosystem, versionAdvice }) =>
+      versionAdvice && project.graphs.some((graph) => graph.ecosystem === ecosystem && graph.unresolved.length > 0)
+        ? [` ${versionAdvice}`]
+        : [],
+    );
     const [have, them] = names.size === 1 ? ['has', 'it'] : ['have', 'them'];
     Print.log(
       `${displayPath(project.path)}: ${names.size} of ${countOf(total, 'package')} ${have} no exact version, ` +
-        `so DepRadar can't check ${them}. To lock every version, use \`uv pip compile\` or \`pip-compile\`.`,
+        `so DepRadar can't check ${them}.${advice.join('')}`,
       LogLevel.warn,
     );
   }
 }
 
-function printResults(results: { project: ReadProject; status: string }[], notScanned: [string, string][]) {
+interface Result {
+  project: ReadProject;
+  status: string;
+}
+
+/** Folders that weren't scanned, and why. */
+type NotScanned = [folders: string, reason: string][];
+
+function printResults(results: Result[], notScanned: NotScanned) {
   if (results.length > 0) {
     Print.log(
       table(
@@ -146,7 +159,7 @@ function printResults(results: { project: ReadProject; status: string }[], notSc
 }
 
 /** Folders the scan left out on its own, so that nobody takes the results for more than they cover. */
-function describeLeftOut(found: FoundProjects): [string, string][] {
+function describeLeftOut(found: FoundProjects): NotScanned {
   const reasons: [string[], string][] = [
     [found.skipped, 'test, example or vendored code'],
     [found.unlocked, 'no lockfile'],
@@ -154,8 +167,8 @@ function describeLeftOut(found: FoundProjects): [string, string][] {
     [found.notCheckedOut, 'not checked out, so its last results are kept'],
   ];
   return [
-    ...reasons.flatMap(([paths, reason]): [string, string][] => (paths.length > 0 ? [[listPaths(paths), reason]] : [])),
-    ...found.unsupported.map(({ language, paths }): [string, string] => [
+    ...reasons.flatMap(([paths, reason]): NotScanned => (paths.length > 0 ? [[listPaths(paths), reason]] : [])),
+    ...found.unsupported.map(({ language, paths }): NotScanned[number] => [
       listPaths(paths),
       `${language}, which DepRadar can't read yet`,
     ]),
@@ -179,7 +192,7 @@ export async function scan(options: ScanOptions): Promise<{ ok: boolean; exitCod
     gate = resolveGate(options);
   } catch (error) {
     // Never a warning: a mistyped --fail-on would otherwise look like a build that passed it.
-    reportFailure(error instanceof Error ? error.message : String(error), true);
+    reportFailure(errorMessage(error), true);
     return { ok: false, exitCode: 1 };
   }
 
@@ -209,7 +222,7 @@ type Outcome = {
   /** Whether DepRadar accepted the scan, so it knows about anything that went wrong with a project. */
   started: boolean;
   failure?: ReportableFailure;
-  gateResult?: Awaited<ReturnType<typeof checkVulnerabilities>>;
+  gateResult?: GateResult;
 };
 
 function buildScan(projects: ReadProject[], found: FoundProjects, repository: string, branch: string) {
@@ -240,7 +253,7 @@ async function finishScan(client: ApiClient, id: string): Promise<boolean> {
     await client.finishScan(id);
     return true;
   } catch (error) {
-    Print.log(`Could not finish the scan: ${error instanceof Error ? error.message : error}`, LogLevel.verbose);
+    Print.log(`Could not finish the scan: ${errorMessage(error)}`, LogLevel.verbose);
     return false;
   }
 }
@@ -255,6 +268,69 @@ function describeNothingToScan({ skipped, ignored, notCheckedOut }: FoundProject
     return `The only projects here ${reasons.join('. Others ')}. To scan one, run the scan from inside it.`;
   }
   if (notCheckedOut.length > 0) return `The only projects here are not checked out: ${listPaths(notCheckedOut)}.`;
+}
+
+function printDryRun(projects: ReadProject[], request: ScanCreateRequest, leftOut: NotScanned): void {
+  Print.log(`Dry run: results for ${request.repository} (${request.branch}) will not be uploaded`, LogLevel.info);
+  printResults(
+    projects.map((project) => ({ project, status: project.graphs.length > 0 ? 'found' : 'could not be read' })),
+    leftOut,
+  );
+  Print.log('First, DepRadar would be sent what was found:', LogLevel.info);
+  Print.log(request, LogLevel.info);
+  for (const { path, graphs } of projects) {
+    if (graphs.length === 0) continue;
+    Print.log(`Then the packages in ${displayPath(path)}, unless it already has them:`, LogLevel.info);
+    Print.log(buildProjectRequest({ path, graphs }), LogLevel.info);
+  }
+}
+
+/** Enough to hide the time each request takes, without one scan crowding out others. */
+const UPLOADS_AT_ONCE = 4;
+
+/** Uploads the projects DepRadar asked for, and says what became of every project. Failures are reported in order. */
+async function uploadProjects(
+  client: ApiClient,
+  scanId: string,
+  projects: ReadProject[],
+  actions: Map<string, ProjectAction>,
+  failOnError: boolean,
+): Promise<{ results: Result[]; notScanned: NotScanned; allUploaded: boolean }> {
+  const settled: ProjectAction[] = [ProjectAction.Ignored, ProjectAction.OverLimit, ProjectAction.Unchanged];
+  const toUpload = projects.filter(({ path, graphs }) => graphs.length > 0 && !settled.includes(actions.get(path)!));
+  const started = runInPool(toUpload, UPLOADS_AT_ONCE, async ({ path, graphs }) =>
+    client.uploadProject(scanId, buildProjectRequest({ path, graphs })),
+  );
+  const uploads = new Map(toUpload.map((project, index) => [project, started[index]]));
+
+  const results: Result[] = [];
+  const notScanned: NotScanned = [];
+  let allUploaded = true;
+  for (const project of projects) {
+    const { path, failures } = project;
+    const action = actions.get(path);
+    const upload = uploads.get(project);
+    const done = (status: string) => results.push({ project, status: failures.length > 0 ? 'partly read' : status });
+    if (action === ProjectAction.Ignored) notScanned.push([displayPath(path), 'ignored in DepRadar']);
+    else if (action === ProjectAction.OverLimit) {
+      notScanned.push([displayPath(path), "over your plan's project limit"]);
+    } else if (action === ProjectAction.Unchanged) done('unchanged');
+    else if (!upload) results.push({ project, status: 'could not be read' });
+    else {
+      try {
+        const { rateLimited } = await upload;
+        if (rateLimited) {
+          Print.log(rateLimited, LogLevel.warn);
+          results.push({ project, status: 'rate limited' });
+        } else done('updated');
+      } catch (error) {
+        allUploaded = false;
+        reportFailure(`${displayPath(path)}: ${errorMessage(error)}`, failOnError);
+        results.push({ project, status: 'not uploaded' });
+      }
+    }
+  }
+  return { results, notScanned, allUploaded };
 }
 
 async function run(
@@ -293,18 +369,7 @@ async function run(
 
     if (options.dryRun) {
       reportUnread(projects);
-      Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
-      printResults(
-        projects.map((project) => ({ project, status: project.graphs.length > 0 ? 'found' : 'could not be read' })),
-        leftOut,
-      );
-      Print.log('First, DepRadar would be sent what was found:', LogLevel.info);
-      Print.log(scanRequest, LogLevel.info);
-      for (const { path, graphs } of projects) {
-        if (graphs.length === 0) continue;
-        Print.log(`Then the packages in ${displayPath(path)}, unless it already has them:`, LogLevel.info);
-        Print.log(buildProjectRequest({ path, graphs }), LogLevel.info);
-      }
+      printDryRun(projects, scanRequest, leftOut);
       if (gate) Print.log('Dry run: vulnerabilities are not checked, so --fail-on has no effect', LogLevel.info);
       return { ok: projects.every(({ failures }) => failures.length === 0), started };
     }
@@ -325,41 +390,7 @@ async function run(
     // Only known now, because nobody needs to hear about a project the team has ignored
     const wanted = projects.filter(({ path }) => actions.get(path) !== ProjectAction.Ignored);
     reportUnread(wanted);
-    const results: { project: ReadProject; status: string }[] = [];
-    const notScanned: [string, string][] = [];
-    let allUploaded = true;
-    for (const project of projects) {
-      const { path, graphs, failures } = project;
-      switch (actions.get(path)) {
-        case ProjectAction.Ignored:
-          notScanned.push([displayPath(path), 'ignored in DepRadar']);
-          break;
-        case ProjectAction.OverLimit:
-          notScanned.push([displayPath(path), "over your plan's project limit"]);
-          break;
-        case ProjectAction.Unchanged:
-          results.push({ project, status: failures.length > 0 ? 'partly read' : 'unchanged' });
-          break;
-        default: {
-          if (graphs.length === 0) {
-            results.push({ project, status: 'could not be read' });
-            break;
-          }
-          try {
-            const { rateLimited } = await client.uploadProject(id, buildProjectRequest({ path, graphs }));
-            results.push({
-              project,
-              status: rateLimited ? 'rate limited' : failures.length > 0 ? 'partly read' : 'updated',
-            });
-          } catch (error) {
-            allUploaded = false;
-            const message = error instanceof Error ? error.message : String(error);
-            reportFailure(`${displayPath(path)}: ${message}`, failOnError);
-            results.push({ project, status: 'not uploaded' });
-          }
-        }
-      }
-    }
+    const { results, notScanned, allUploaded } = await uploadProjects(client, id, projects, actions, failOnError);
     printResults(results, [...notScanned, ...leftOut]);
     Print.log(`See the results at ${url}`, LogLevel.info);
 
@@ -378,7 +409,7 @@ async function run(
     if (error instanceof ScanError) {
       reportFailure(error.message, failOnError, error.details);
     } else {
-      reportFailure(`Scan failed: ${error instanceof Error ? error.message : error}`, failOnError);
+      reportFailure(`Scan failed: ${errorMessage(error)}`, failOnError);
     }
     return { ok: false, started, failure: started ? undefined : reportableFailure(error) };
   }

@@ -1,5 +1,7 @@
 import { RelationshipType } from '@depradar/schema';
 import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../graphBuilder';
+import { normalizeName } from './names';
+import { asList, asString, asTable, strings } from './toml';
 
 /** A dependency on a package in the same lockfile. Names are normalized. */
 export interface LockedDependency {
@@ -21,6 +23,15 @@ export interface LockedPackage {
 export interface RootDependency extends LockedDependency {
   type: RelationshipType;
 }
+
+/** Reads a list of `{ name, version, extra }`, as in uv.lock and pylock.toml. */
+export const readLockedDependencies = (value: unknown): LockedDependency[] =>
+  asList(value).flatMap((item) => {
+    const { name, version, extra } = asTable(item);
+    return typeof name === 'string'
+      ? [{ name: normalizeName(name), version: asString(version), extras: strings(extra).map(normalizeName) }]
+      : [];
+  });
 
 /**
  * Links the packages of a lockfile. A package's optional features only count where something asks for them: `celery`

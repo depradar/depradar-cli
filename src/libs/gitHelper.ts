@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process';
 import { Print, LogLevel } from '@/utils/print';
+import { errorMessage } from '@/utils/errorMessage';
 
 const AZURE_HOST = /(^|\.)(dev\.azure\.com|visualstudio\.com)$/i;
 const AZURE_SSH_HOST = /^(ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)$/i;
@@ -73,7 +74,7 @@ function git(args: string[], cwd: string): string | null {
     const output = execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     return output || null;
   } catch (error) {
-    Print.log(`git ${args.join(' ')} failed: ${error instanceof Error ? error.message : error}`, LogLevel.verbose);
+    Print.log(`git ${args.join(' ')} failed: ${errorMessage(error)}`, LogLevel.verbose);
     return null;
   }
 }

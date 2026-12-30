@@ -13,6 +13,9 @@ const LABELS: Partial<Record<PackageManager, string>> = {
 
 export const javascript: LanguageModule = {
   ecosystem: Ecosystem.NPM,
+  name: 'JavaScript and TypeScript',
+  manifestFile: 'package.json',
+  lockFiles: LOCK_FILE_PRIORITY,
   projectFolder: (folder, name) => ((LOCK_FILE_PRIORITY as readonly string[]).includes(name) ? folder : undefined),
   read(dir) {
     const lockFile = new LockFile(dir);
@@ -28,19 +31,9 @@ export const javascript: LanguageModule = {
       },
     };
   },
-  covers(dir) {
-    try {
-      return findCoveredFolders(dir);
-    } catch {
-      return undefined;
-    }
-  },
+  covers: findCoveredFolders,
   declaresDependencies(dir) {
-    try {
-      const { dependencies, devDependencies, optionalDependencies } = readManifest(dir) ?? {};
-      return [dependencies, devDependencies, optionalDependencies].some((group) => Object.keys(group ?? {}).length > 0);
-    } catch {
-      return false;
-    }
+    const { dependencies, devDependencies, optionalDependencies } = readManifest(dir) ?? {};
+    return [dependencies, devDependencies, optionalDependencies].some((group) => Object.keys(group ?? {}).length > 0);
   },
 };

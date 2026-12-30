@@ -3,6 +3,7 @@ import path from 'path';
 import { findRepositoryRoot } from '@/libs/repositoryRoot';
 import { LogLevel, Print } from '@/utils/print';
 import { readManifest } from './manifest';
+import { errorMessage } from '@/utils/errorMessage';
 
 export type NodeRuntime = {
   /** The major version only, such as `18`. */
@@ -149,7 +150,7 @@ function runtimeIn(dir: string, projectDir: string): NodeRuntime | undefined {
       if (!fs.existsSync(filePath)) continue;
       value = read(dir);
     } catch (error) {
-      Print.log(`Could not read ${label}: ${error instanceof Error ? error.message : error}`, LogLevel.verbose);
+      Print.log(`Could not read ${label}: ${errorMessage(error)}`, LogLevel.verbose);
       continue;
     }
     if (value === undefined) continue;

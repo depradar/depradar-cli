@@ -1,3 +1,5 @@
+import { errorMessage } from '@/utils/errorMessage';
+
 /**
  * Splits `name@version` (or `name@range`, `@scope/name@npm:1.0.0`, ...) at the `@` that ends the name.
  * The name is everything before the first `@` that is not the leading `@` of a scope.
@@ -33,7 +35,7 @@ export function parseJson<T>(content: string, lockFileName: string): T {
   try {
     return JSON.parse(content) as T;
   } catch (error) {
-    throw new Error(`Could not parse ${lockFileName}: ${error instanceof Error ? error.message : error}`, {
+    throw new Error(`Could not parse ${lockFileName}: ${errorMessage(error)}`, {
       cause: error,
     });
   }

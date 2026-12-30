@@ -1,10 +1,10 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import LockFile from '@/libs/languages/javascript';
 import { detectNodeRuntime, normalizeNodeVersion } from '@/libs/languages/javascript/runtime';
 import { findRepositoryRoot } from '@/libs/repositoryRoot';
 import { LogLevel, Print } from '@/utils/print';
+import { addFixture, tempProject } from '../tempProject';
 import { FIXTURES_DIR, loadFixtures } from './fixtures';
 
 let log: jest.SpyInstance;
@@ -20,20 +20,12 @@ const verbose = () =>
  * A temporary Git repository (an empty `.git` folder is enough to mark the root), so a project directory never falls
  * back to files above it on the machine running the tests.
  */
-function tempRepository(files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
-  fs.mkdirSync(path.join(dir, '.git'));
-  for (const [file, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), content);
-  }
-  return dir;
-}
+const tempRepository = (files: Record<string, string>) => tempProject({ '.git/HEAD': '', ...files });
 
 /** A copy of a lockfile fixture, with extra files, inside its own temporary repository. */
 function fixtureCopy(label: string, files: Record<string, string> = {}): string {
   const dir = tempRepository(files);
-  fs.cpSync(path.join(FIXTURES_DIR, label), dir, { recursive: true });
+  addFixture(dir, label);
   return dir;
 }
 

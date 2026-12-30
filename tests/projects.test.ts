@@ -4,16 +4,12 @@ import path from 'path';
 import { findProjects } from '@/libs/projects';
 import { UsageError } from '@/utils/failure';
 import { commit, git, makeRepo, remove } from './gitRepo';
-import { tempProject } from './tempProject';
+import { tempProject, writeFiles } from './tempProject';
 
 const NPM_LOCK = JSON.stringify({ lockfileVersion: 3, packages: { '': {} } });
 
-function write(dir: string, files: string[], content = NPM_LOCK) {
-  for (const file of files) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), content);
-  }
-}
+const write = (dir: string, files: string[], content = NPM_LOCK) =>
+  writeFiles(dir, Object.fromEntries(files.map((file) => [file, content])));
 
 const pathsOf = (found: ReturnType<typeof findProjects>) => found.projects.map((project) => project.path);
 

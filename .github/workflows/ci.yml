@@ -95,10 +95,8 @@ jobs:
       - name: Compare the program with the npm package
         run: scripts/test-binary.sh
       - name: Build the wheel
-        env:
-          DEPRADAR_PROGRAM_DIR: ${{ github.workspace }}/release/depradar-linux-x64
         run: |
-          pipx run --spec uv==0.14.0 uv build python --wheel --out-dir release
+          scripts/build-wheel.sh release/depradar-linux-x64
           # Fails if a new version of Bun needs a later glibc than the wheel says it runs on
           pipx run --spec auditwheel==6.8.2 auditwheel show release/*.whl | tee audit.txt
           grep -q 'platform tag to "manylinux_2_17_x86_64"' audit.txt

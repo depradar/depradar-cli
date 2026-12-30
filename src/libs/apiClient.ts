@@ -10,6 +10,7 @@ import {
   ScanCreateResponse,
   scanCreateResponseSchema,
   ScanErrorCode,
+  ScanIssuesQuery,
   ScanIssuesResponse,
   scanIssuesResponseSchema,
   ScanProjectRequest,
@@ -104,12 +105,7 @@ export default class ApiClient {
    * @throws ScanError if DepRadar couldn't be reached or refused the scan.
    */
   async startScan(body: ScanCreateRequest): Promise<ScanCreateResponse> {
-    const url = `${this.apiUrl}/v1/scans`;
-    Print.log({ url, body }, LogLevel.verbose);
-
-    const response = await this.send('POST', url, JSON.stringify(body));
-    if (!response.ok) throw await this.rejection(response);
-
+    const response = await this.send('POST', '', body);
     const result = scanCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
     if (!result.success) {
       throw new ScanError('Upload failed: the DepRadar API gave an answer this version of the CLI does not understand');
@@ -119,22 +115,13 @@ export default class ApiClient {
 
   /**
    * Uploads the packages of one project of a scan. A rate-limited upload is not an error: the server received it and
-   * DepRadar already has recent results.
+   * DepRadar already has recent results. `rateLimited` is what it says about that.
    * @throws ScanError if it could not be uploaded.
    */
-  async uploadProject(scanId: string, body: ScanProjectRequest): Promise<{ rateLimited: boolean }> {
-    const url = `${this.apiUrl}/v1/scans/${encodeURIComponent(scanId)}/projects`;
-    Print.log({ url, body }, LogLevel.verbose);
-
-    const response = await this.send('POST', url, gzipSync(JSON.stringify(body)), { 'Content-Encoding': 'gzip' });
-    if (!response.ok) throw await this.rejection(response);
-
+  async uploadProject(scanId: string, body: ScanProjectRequest): Promise<{ rateLimited?: string }> {
+    const response = await this.send('POST', `/${encodeURIComponent(scanId)}/projects`, body, { gzip: true });
     const result = scanProjectResponseSchema.safeParse(await response.json().catch(() => undefined));
-    if (result.success && result.data.rateLimited) {
-      Print.log(result.data.message, LogLevel.warn);
-      return { rateLimited: true };
-    }
-    return { rateLimited: false };
+    return result.success && result.data.rateLimited ? { rateLimited: result.data.message } : {};
   }
 
   /**
@@ -142,19 +129,15 @@ export default class ApiClient {
    * @throws ScanError if it could not be told.
    */
   async finishScan(scanId: string): Promise<void> {
-    const url = `${this.apiUrl}/v1/scans/${encodeURIComponent(scanId)}`;
     const body: ScanUpdateRequest = { finished: true };
-    Print.log({ url, body }, LogLevel.verbose);
-
-    const response = await this.send('PATCH', url, JSON.stringify(body));
-    if (!response.ok) throw await this.rejection(response);
+    await this.send('PATCH', `/${encodeURIComponent(scanId)}`, body);
   }
 
   /**
    * Asks once for the issues in a scan.
    * @throws RetryableError when asking again might work, or ScanError when it won't.
    */
-  async getScanIssues(scanId: string, query: Record<string, string>, timeoutMs: number): Promise<ScanIssuesResponse> {
+  async getScanIssues(scanId: string, query: ScanIssuesQuery, timeoutMs: number): Promise<ScanIssuesResponse> {
     const url = `${this.apiUrl}/v1/scans/${encodeURIComponent(scanId)}/issues?${new URLSearchParams(query)}`;
     Print.log({ url }, LogLevel.verbose);
 
@@ -187,30 +170,44 @@ export default class ApiClient {
     return result.data;
   }
 
-  /** Sends the body, retrying once after a network error, timeout or 5xx. Returns the last response. */
+  /**
+   * Sends a request about a scan.
+   * @param path what comes after `/v1/scans`.
+   * @throws ScanError if DepRadar couldn't be reached or refused it.
+   */
   private async send(
     method: 'POST' | 'PATCH',
-    url: string,
-    body: string | Uint8Array<ArrayBuffer>,
-    headers: Record<string, string> = {},
+    path: string,
+    body: object,
+    { gzip = false }: { gzip?: boolean } = {},
   ): Promise<Response> {
+    const url = `${this.apiUrl}/v1/scans${path}`;
+    Print.log({ url, body }, LogLevel.verbose);
+    const json = JSON.stringify(body);
+    const response = await this.request(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.apiKey}`,
+        ...(gzip && { 'Content-Encoding': 'gzip' }),
+      },
+      body: gzip ? gzipSync(json) : json,
+    });
+    if (!response.ok) throw await this.rejection(response);
+    return response;
+  }
+
+  /** Retries once after a network error, timeout or 5xx. Returns the last response. */
+  private async request(url: string, init: RequestInit): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       let problem: string;
       try {
         const response = await fetch(url, {
-          method,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.apiKey}`,
-            ...headers,
-          },
-          body,
+          ...init,
           // Also bounds reading the response body, which uses the same signal.
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (response.status < 500 || attempt === MAX_ATTEMPTS) {
-          return response;
-        }
+        if (response.status < 500 || attempt === MAX_ATTEMPTS) return response;
         problem = `the DepRadar API returned ${describeStatus(response)}`;
         await response.body?.cancel().catch(() => {});
       } catch (error) {

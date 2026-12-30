@@ -3,8 +3,7 @@ import { LockFileParser, ParseOptions } from '../types';
 import { DependencyGraph, GraphBuilder, ROOT_PACKAGE_ID } from '../../graphBuilder';
 import { DeclaredDependency, DependencyFields, declaredDependencies, readManifest } from '../manifest';
 import { parseJson, parseNpmAlias, versionFromTarballUrl } from '../utils';
-import { requireHeader } from '../../lockFileHeader';
-import { assertNoMergeConflicts } from '../../mergeConflicts';
+import { requireHeader, warnNewerFormat } from '../../lockFileHeader';
 import { LogLevel, Print } from '@/utils/print';
 
 /** The newest lockfileVersion this parser has been tested with. */
@@ -52,16 +51,12 @@ export default class PackageLockParser implements LockFileParser {
   constructor(private readonly lockFileName = 'package-lock.json') {}
 
   parse(content: string, options: ParseOptions = {}): DependencyGraph {
-    assertNoMergeConflicts(content, this.lockFileName);
     const lock = parseJson<PackageLockJson>(content, this.lockFileName);
     const builder = new GraphBuilder();
 
     requireHeader(lock.lockfileVersion ?? lock.packages ?? lock.dependencies, 'lockfileVersion', this.lockFileName);
     if ((lock.lockfileVersion ?? 0) > LATEST_KNOWN_VERSION) {
-      Print.log(
-        `${this.lockFileName} lockfileVersion ${lock.lockfileVersion} is newer than this version of depradar knows; the results may be incomplete`,
-        LogLevel.warn,
-      );
+      warnNewerFormat(this.lockFileName, lock.lockfileVersion);
     }
 
     let packages: Record<string, PackageEntry>;

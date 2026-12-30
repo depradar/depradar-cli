@@ -8,6 +8,7 @@ import ApiClient, {
   RETRY_DELAY_MS,
 } from '../src/libs/apiClient';
 import { ScanError } from '../src/utils/failure';
+import { json } from './mocks/api';
 import { mockCi } from './mocks/ci';
 
 const scan: ScanCreateRequest = {
@@ -51,7 +52,6 @@ function mockFetchSequence(...outcomes: (Response | Error)[]) {
   return fetchMock;
 }
 
-const json = (body: unknown, init: ResponseInit = { status: 200 }) => new Response(JSON.stringify(body), init);
 const networkError = () =>
   new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.depradar.com') });
 const timeoutError = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
@@ -102,7 +102,7 @@ describe('ApiClient', () => {
 
   it('uploads a project compressed, to the scan it belongs to', async () => {
     const fetchMock = mockFetch({ message: 'ok' });
-    expect(await new ApiClient('key').uploadProject('scan/1', project)).toEqual({ rateLimited: false });
+    expect(await new ApiClient('key').uploadProject('scan/1', project)).toEqual({});
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(`${DEFAULT_API_URL}/v1/scans/scan%2F1/projects`);
@@ -111,10 +111,8 @@ describe('ApiClient', () => {
   });
 
   it('passes on the message when an upload was rate limited', async () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     mockFetch({ message: 'Rate limited', rateLimited: true });
-    expect(await new ApiClient('key').uploadProject('1', project)).toEqual({ rateLimited: true });
-    expect(warn).toHaveBeenCalledWith('Rate limited');
+    expect(await new ApiClient('key').uploadProject('1', project)).toEqual({ rateLimited: 'Rate limited' });
   });
 
   it('shows the message from an API error', async () => {

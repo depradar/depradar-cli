@@ -5,14 +5,19 @@ import { FIXTURES_DIR } from './lockFile/fixtures';
 
 const created: string[] = [];
 
-/** A temporary folder with these files, outside any Git repository. Removed when the tests finish. */
-export function tempProject(files: Record<string, string> = {}): string {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-')));
-  created.push(dir);
+/** Writes files below `dir`. Anything but text is written as JSON. */
+export function writeFiles(dir: string, files: Record<string, unknown>): void {
   for (const [file, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), content);
+    fs.writeFileSync(path.join(dir, file), typeof content === 'string' ? content : JSON.stringify(content));
   }
+}
+
+/** A temporary folder with these files, outside any Git repository. Removed when the tests finish. */
+export function tempProject(files: Record<string, unknown> = {}): string {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-')));
+  created.push(dir);
+  writeFiles(dir, files);
   return dir;
 }
 

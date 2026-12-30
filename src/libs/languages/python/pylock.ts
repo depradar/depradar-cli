@@ -1,8 +1,8 @@
 import path from 'path';
 import { RelationshipType, UnresolvedPackage } from '@depradar/schema';
-import { DependencyGraph } from '../graphBuilder';
+import { collectUnresolved, DependencyGraph } from '../graphBuilder';
 import { requireHeader } from '../lockFileHeader';
-import { LockedPackage, linkPackages } from './lockedPackages';
+import { LockedPackage, linkPackages, readLockedDependencies } from './lockedPackages';
 import { normalizeName } from './names';
 import { asList, asString, asTable, readToml } from './toml';
 
@@ -22,7 +22,7 @@ export interface PylockRead {
 /** Reads every pylock file of a project as one graph. They don't say which packages the project asks for itself. */
 export function readPylocks(dir: string, files: string[]): PylockRead {
   const packages: LockedPackage[] = [];
-  const unresolved = new Set<string>();
+  const unresolved: UnresolvedPackage[] = [];
   const folders: string[] = [];
   for (const file of files) {
     const lock = readToml(path.join(dir, file), file);
@@ -38,19 +38,13 @@ export function readPylocks(dir: string, files: string[]): PylockRead {
       }
       const version = asString(entry.version);
       if (!version) {
-        unresolved.add(normalizeName(name));
+        unresolved.push({ name: normalizeName(name), type: RelationshipType.Dependency });
         continue;
       }
       packages.push({
         name: normalizeName(name),
         version,
-        dependencies: asList(entry.dependencies).flatMap((value) => {
-          const dependency = asTable(value);
-          const dependencyName = asString(dependency.name);
-          return dependencyName
-            ? [{ name: normalizeName(dependencyName), version: asString(dependency.version), extras: [] }]
-            : [];
-        }),
+        dependencies: readLockedDependencies(entry.dependencies),
         extras: new Map(),
       });
     }
@@ -64,7 +58,7 @@ export function readPylocks(dir: string, files: string[]): PylockRead {
   return {
     graph: linkPackages(packages, roots),
     links: packages.some(({ dependencies }) => dependencies.length > 0),
-    unresolved: [...unresolved].sort().map((name) => ({ name, type: RelationshipType.Dependency })),
+    unresolved: collectUnresolved(unresolved),
     folders,
   };
 }
