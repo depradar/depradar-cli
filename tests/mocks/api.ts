@@ -16,13 +16,15 @@ interface Answers {
   scan?: Answer[];
   /** Answers to `POST /v1/scans/{id}/projects` in turn, the last one repeating. */
   upload?: Answer[];
+  /** Answers to `PATCH /v1/scans/{id}` in turn, the last one repeating. */
+  finish?: Answer[];
   /** Answers to `GET /v1/scans/{id}/issues` in turn, the last one repeating. */
   issues?: Answer[];
 }
 
 /** Stands in for the DepRadar API, answering by URL, and keeps what it was sent. */
-export function mockApi({ actions = {}, scan, upload, issues }: Answers = {}) {
-  const calls = { scan: 0, upload: 0, issues: 0 };
+export function mockApi({ actions = {}, scan, upload, finish, issues }: Answers = {}) {
+  const calls = { scan: 0, upload: 0, finish: 0, issues: 0 };
   const next = (kind: keyof typeof calls, answers: Answer[] | undefined, fallback: Answer) => {
     const answer = answers?.[Math.min(calls[kind], answers.length - 1)] ?? fallback;
     calls[kind]++;
@@ -35,14 +37,16 @@ export function mockApi({ actions = {}, scan, upload, issues }: Answers = {}) {
       ? next('issues', issues, () => json({}, { status: 500 }))
       : pathname.endsWith('/projects')
         ? next('upload', upload, () => json({ message: 'ok' }))
-        : next('scan', scan, () => {
-            const { projects } = scanCreateRequestSchema.parse(JSON.parse(init.body as string));
-            return json({
-              id: 'scan-1',
-              url: RESULTS_URL,
-              projects: projects.map(({ path }) => ({ path, action: actions[path] ?? ProjectAction.Upload })),
+        : init.method === 'PATCH'
+          ? next('finish', finish, () => json({ message: 'ok' }))
+          : next('scan', scan, () => {
+              const { projects } = scanCreateRequestSchema.parse(JSON.parse(init.body as string));
+              return json({
+                id: 'scan-1',
+                url: RESULTS_URL,
+                projects: projects.map(({ path }) => ({ path, action: actions[path] ?? ProjectAction.Upload })),
+              });
             });
-          });
     if (!(outcome instanceof Response)) throw outcome;
     return outcome;
   });
@@ -57,6 +61,11 @@ export function mockApi({ actions = {}, scan, upload, issues }: Answers = {}) {
       sentTo(/\/projects$/).map(([, init]) =>
         scanProjectRequestSchema.parse(JSON.parse(gunzipSync(init!.body as Uint8Array).toString())),
       ),
+    /** What each `PATCH` was sent to, and its body. */
+    finished: () =>
+      fetchMock.mock.calls
+        .filter(([, init]) => init?.method === 'PATCH')
+        .map(([url, init]) => [new URL(url).pathname, JSON.parse(init!.body as string)]),
     issueUrls: () => sentTo(/\/issues$/).map(([url]) => new URL(url)),
   };
 }

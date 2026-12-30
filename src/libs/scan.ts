@@ -1,6 +1,7 @@
 import {
   Ecosystem,
   LanguageGraph,
+  MAX_PROJECTS,
   ProjectAction,
   ROOT_PROJECT_PATH,
   ScanCreateRequest,
@@ -14,7 +15,7 @@ import { LANGUAGES } from '@/libs/languages';
 import { missingProjectError } from '@/libs/missingProject';
 import { findProjects, FoundProject, FoundProjects } from '@/libs/projects';
 import { Detection, detectBranch, detectRepository } from '@/libs/repositoryDetection';
-import { checkVulnerabilities, resolveGate, VulnerabilityGate } from '@/libs/vulnerabilityGate';
+import { checkVulnerabilities, reportUnavailable, resolveGate, VulnerabilityGate } from '@/libs/vulnerabilityGate';
 import { ReportableFailure, reportableFailure, reportFailure, ScanError } from '@/utils/failure';
 import { LogLevel, Print } from '@/utils/print';
 
@@ -65,15 +66,17 @@ interface ReadProject {
   label: string;
   graphs: LanguageGraph[];
   failures: { ecosystem: Ecosystem; error: ScanErrorCode }[];
+  /** Why each of those couldn't be read, for people. */
+  messages: string[];
 }
 
 const displayPath = (path: string) => (path === ROOT_PROJECT_PATH ? '(root)' : path);
 const countOf = (count: number, noun: string) => `${count.toLocaleString('en-GB')} ${noun}${count === 1 ? '' : 's'}`;
 const packageCount = (project: ReadProject) => project.graphs.reduce((sum, graph) => sum + graph.packages.length, 0);
 
-/** Reads every language of a project. One that can't be read is reported, and doesn't stop the others. */
-function readProject({ path, dir, languages }: FoundProject, failOnError: boolean): ReadProject {
-  const project: ReadProject = { path, label: '', graphs: [], failures: [] };
+/** Reads every language of a project. One that can't be read doesn't stop the others. */
+function readProject({ path, dir, languages }: FoundProject): ReadProject {
+  const project: ReadProject = { path, label: '', graphs: [], failures: [], messages: [] };
   const labels: string[] = [];
   for (const language of languages) {
     try {
@@ -82,7 +85,7 @@ function readProject({ path, dir, languages }: FoundProject, failOnError: boolea
       labels.push(label);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      reportFailure(`Could not read ${displayPath(path)}: ${message}`, failOnError);
+      project.messages.push(`Could not read ${displayPath(path)}: ${message}`);
       project.failures.push({
         ecosystem: language.ecosystem,
         error: reportableFailure(error)?.error ?? ScanErrorCode.Unexpected,
@@ -143,11 +146,16 @@ function printResults(results: { project: ReadProject; status: string }[], notSc
 }
 
 /** Folders the scan left out on its own, so that nobody takes the results for more than they cover. */
-function describeLeftOut({ skipped, unsupported, unlocked }: FoundProjects): [string, string][] {
+function describeLeftOut(found: FoundProjects): [string, string][] {
+  const reasons: [string[], string][] = [
+    [found.skipped, 'test, example or vendored code'],
+    [found.unlocked, 'no lockfile'],
+    [found.ignored, 'lockfile ignored by Git'],
+    [found.notCheckedOut, 'not checked out, so its last results are kept'],
+  ];
   return [
-    ...(skipped.length > 0 ? [[listPaths(skipped), 'test, example or vendored code'] as [string, string]] : []),
-    ...(unlocked.length > 0 ? [[listPaths(unlocked), 'no lockfile'] as [string, string]] : []),
-    ...unsupported.map(({ language, paths }): [string, string] => [
+    ...reasons.flatMap(([paths, reason]): [string, string][] => (paths.length > 0 ? [[listPaths(paths), reason]] : [])),
+    ...found.unsupported.map(({ language, paths }): [string, string] => [
       listPaths(paths),
       `${language}, which DepRadar can't read yet`,
     ]),
@@ -211,7 +219,8 @@ function buildScan(projects: ReadProject[], found: FoundProjects, repository: st
     branch,
     ...(targetBranch && targetBranch !== branch && { targetBranch }),
     ecosystems: LANGUAGES.map(({ ecosystem }) => ecosystem),
-    partial: found.partial,
+    // Folders that don't fit in the list mustn't be taken for deleted ones
+    partial: found.partial || found.skipped.length > MAX_PROJECTS,
     projects: projects.map((project) => ({
       path: project.path,
       packageCount: packageCount(project),
@@ -220,9 +229,32 @@ function buildScan(projects: ReadProject[], found: FoundProjects, repository: st
         ...project.failures,
       ],
     })),
-    skippedPaths: found.skipped,
+    skippedPaths: found.skipped.slice(0, MAX_PROJECTS),
   };
   return buildScanRequest(body);
+}
+
+/** Whether DepRadar could be told not to wait for the projects that couldn't be uploaded. */
+async function finishScan(client: ApiClient, id: string): Promise<boolean> {
+  try {
+    await client.finishScan(id);
+    return true;
+  } catch (error) {
+    Print.log(`Could not finish the scan: ${error instanceof Error ? error.message : error}`, LogLevel.verbose);
+    return false;
+  }
+}
+
+/** Why there is nothing to scan, when that is only because of where the lockfiles are. */
+function describeNothingToScan({ skipped, ignored, notCheckedOut }: FoundProjects): string | undefined {
+  const reasons = [
+    ...(skipped.length > 0 ? [`are in folders that are skipped by name: ${listPaths(skipped)}`] : []),
+    ...(ignored.length > 0 ? [`have a lockfile that Git ignores: ${listPaths(ignored)}`] : []),
+  ];
+  if (reasons.length > 0) {
+    return `The only projects here ${reasons.join('. Others ')}. To scan one, run the scan from inside it.`;
+  }
+  if (notCheckedOut.length > 0) return `The only projects here are not checked out: ${listPaths(notCheckedOut)}.`;
 }
 
 async function run(
@@ -235,19 +267,19 @@ async function run(
   try {
     const found = findProjects({ exclude: options.exclude });
     if (found.projects.length === 0) {
-      if (found.skipped.length === 0) throw missingProjectError(process.cwd());
-      throw new ScanError(
-        `The only projects here are in folders that are skipped by name: ${listPaths(found.skipped)}. ` +
-          'To scan one, run the scan from inside it.',
-      );
+      const reason = describeNothingToScan(found);
+      throw reason ? new ScanError(reason) : missingProjectError(process.cwd());
     }
-    const projects = found.projects.map((project) => readProject(project, failOnError));
-    const allRead = projects.every(({ failures }) => failures.length === 0);
+    const projects = found.projects.map(readProject);
+    const reportUnread = (unread: ReadProject[]) => {
+      for (const message of unread.flatMap(({ messages }) => messages)) reportFailure(message, failOnError);
+    };
 
     // Both are resolved before failing, so a run that detects neither reports both.
     const repository = resolve('repository', options.repository, detectRepository);
     const branch = resolve('branch', options.branch, detectBranch);
     if (typeof repository !== 'string' || typeof branch !== 'string') {
+      reportUnread(projects);
       for (const value of [repository, branch]) {
         if (value instanceof ScanError) reportFailure(value.message, failOnError);
       }
@@ -260,6 +292,7 @@ async function run(
     const leftOut = describeLeftOut(found);
 
     if (options.dryRun) {
+      reportUnread(projects);
       Print.log(`Dry run: results for ${repository} (${branch}) will not be uploaded`, LogLevel.info);
       printResults(
         projects.map((project) => ({ project, status: project.graphs.length > 0 ? 'found' : 'could not be read' })),
@@ -273,15 +306,25 @@ async function run(
         Print.log(buildProjectRequest({ path, graphs }), LogLevel.info);
       }
       if (gate) Print.log('Dry run: vulnerabilities are not checked, so --fail-on has no effect', LogLevel.info);
-      return { ok: allRead, started };
+      return { ok: projects.every(({ failures }) => failures.length === 0), started };
     }
 
     const client = new ApiClient(apiKey, options.apiKey === undefined ? 'environment' : 'option');
     Print.log(`Uploading results for ${repository} (${branch})`, LogLevel.info);
-    const { id, url, projects: answers } = await client.startScan(scanRequest);
+    const {
+      id,
+      url,
+      projects: answers,
+    } = await client.startScan(scanRequest).catch((error) => {
+      reportUnread(projects);
+      throw error;
+    });
     started = true;
 
     const actions = new Map(answers.map(({ path, action }) => [path, action]));
+    // Only known now, because nobody needs to hear about a project the team has ignored
+    const wanted = projects.filter(({ path }) => actions.get(path) !== ProjectAction.Ignored);
+    reportUnread(wanted);
     const results: { project: ReadProject; status: string }[] = [];
     const notScanned: [string, string][] = [];
     let allUploaded = true;
@@ -320,10 +363,16 @@ async function run(
     printResults(results, [...notScanned, ...leftOut]);
     Print.log(`See the results at ${url}`, LogLevel.info);
 
+    // DepRadar would wait for the rest for longer than the check below does
+    const isFinished = allUploaded || (await finishScan(client, id));
     return {
-      ok: allRead && allUploaded,
+      ok: allUploaded && wanted.every(({ failures }) => failures.length === 0),
       started,
-      gateResult: gate && (await checkVulnerabilities(client, id, gate, failOnError)),
+      gateResult:
+        gate &&
+        (isFinished
+          ? await checkVulnerabilities(client, id, gate, failOnError)
+          : reportUnavailable('not every project could be uploaded', failOnError)),
     };
   } catch (error) {
     if (error instanceof ScanError) {

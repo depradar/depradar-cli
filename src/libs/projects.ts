@@ -24,6 +24,24 @@ const SKIPPED_FOLDERS = new Set([
   'node_modules',
 ]);
 
+/**
+ * Folders that hold installed packages or build output. Git's ignore rules usually cover them, so this only matters
+ * where the folders have to be looked through without it.
+ */
+const GENERATED_FOLDERS = new Set([
+  'node_modules',
+  'bower_components',
+  'site-packages',
+  '__pycache__',
+  'venv',
+  'virtualenv',
+  'build',
+  'dist',
+  'target',
+]);
+/** Marks a Python virtual environment, whatever its name. */
+const VIRTUAL_ENVIRONMENT_FILE = 'pyvenv.cfg';
+
 /** Files that declare dependencies without saying which versions are installed. */
 const MANIFESTS: Readonly<Record<string, Ecosystem>> = {
   'package.json': Ecosystem.NPM,
@@ -45,48 +63,137 @@ export interface FoundProjects {
   skipped: string[];
   /** Languages the CLI recognises but can't read, with the folders that use them. */
   unsupported: { language: string; paths: string[] }[];
-  /** Folders that declare dependencies but have no lockfile, in them or above. */
+  /** Folders that declare dependencies but have no lockfile, in them or in a workspace they belong to. */
   unlocked: string[];
+  /** Folders with a lockfile that Git ignores. */
+  ignored: string[];
+  /** Folders with a lockfile that is in Git but not on disk, as in a sparse checkout. */
+  notCheckedOut: string[];
   /** Whether part of the repository wasn't looked at, so a missing project may still exist. */
   partial: boolean;
 }
 
 const toPosix = (value: string) => value.split(path.sep).join('/');
 
-/** Files Git tracks, and new ones it doesn't ignore, relative to `cwd`. Null outside a Git repository. */
-function gitFiles(cwd: string): string[] | null {
+interface FileList {
+  /** Relative to the folder being scanned, with forward slashes. */
+  files: string[];
+  /** Files Git ignores, without the ones in ignored folders. */
+  ignored: string[];
+  /** Files that belong here but aren't on disk. */
+  missing: string[];
+  /** Whether some folders couldn't be looked in. */
+  partial: boolean;
+}
+
+function lsFiles(cwd: string, ...options: string[]): string[] {
+  const output = execFileSync('git', ['ls-files', '--exclude-standard', '-z', ...options], {
+    cwd,
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: MAX_FILE_LIST_BYTES,
+  });
+  return output.split('\0').filter(Boolean);
+}
+
+/** Whether a file Git lists is on disk. A deleted one is still listed until that is committed. */
+function presence(file: string, isLeftOut: boolean): 'here' | 'deleted' | 'missing' {
   try {
-    const output = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: MAX_FILE_LIST_BYTES,
-    });
-    return output.split('\0').filter(Boolean);
+    if (fs.statSync(file, { throwIfNoEntry: false })) return 'here';
+    // A sparse checkout leaves files out, and a link can lead to somewhere that isn't there
+    return isLeftOut || fs.lstatSync(file, { throwIfNoEntry: false }) ? 'missing' : 'deleted';
   } catch {
-    return null;
+    return 'missing';
   }
 }
 
-/** Every file below `cwd`, without the folders that only hold installed packages or tool state. */
-function walkFiles(cwd: string): string[] {
-  const files: string[] = [];
+/**
+ * Files Git tracks, and new ones it doesn't ignore.
+ * @throws when Git isn't installed or refuses to read the repository.
+ */
+function gitFiles(cwd: string): FileList {
+  const list: FileList = { files: [], ignored: [], missing: [], partial: false };
+  // Each file comes after a letter for its state and a space. S is for one that a sparse checkout leaves out.
+  for (const entry of lsFiles(cwd, '--cached', '--others', '-t')) {
+    const file = entry.slice(2);
+    // Only lockfiles are worth a look at the disk
+    const isLockFile = LANGUAGES.some((language) => projectFolderOf(language, file) !== undefined);
+    const state = isLockFile ? presence(path.join(cwd, file), entry[0] === 'S') : 'here';
+    if (state === 'here') list.files.push(file);
+    else if (state === 'missing') list.missing.push(file);
+  }
+  list.ignored = lsFiles(cwd, '--others', '--ignored', '--directory').filter((file) => !file.endsWith('/'));
+  return list;
+}
+
+function isLinkToFile(link: string): boolean {
+  try {
+    return fs.statSync(link).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Every file below `cwd`, without the folders that hold installed packages, build output or tool state. */
+function walkFiles(cwd: string): FileList {
+  const list: FileList = { files: [], ignored: [], missing: [], partial: false };
   const queue = [''];
   for (let folder = queue.pop(); folder !== undefined; folder = queue.pop()) {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(path.join(cwd, folder), { withFileTypes: true });
     } catch (error) {
-      Print.log(`Could not look in ${folder}: ${error instanceof Error ? error.message : error}`, LogLevel.verbose);
+      Print.log(`Could not look in ${folder || '.'}: ${error instanceof Error ? error.message : error}`, LogLevel.warn);
+      list.partial = true;
       continue;
     }
+    if (folder !== '' && entries.some(({ name }) => name === VIRTUAL_ENVIRONMENT_FILE)) continue;
     for (const entry of entries) {
       const name = folder ? `${folder}/${entry.name}` : entry.name;
-      if (entry.isFile()) files.push(name);
-      else if (entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.')) queue.push(name);
+      if (entry.isDirectory()) {
+        if (!GENERATED_FOLDERS.has(entry.name) && !entry.name.startsWith('.')) queue.push(name);
+      } else if (entry.isFile() || (entry.isSymbolicLink() && isLinkToFile(path.join(cwd, name)))) {
+        list.files.push(name);
+      }
     }
   }
-  return files;
+  return list;
+}
+
+/** Why a Git command failed, in its own words when it had any. */
+function describeGitError(error: unknown): string {
+  const { code, stderr } = error as { code?: unknown; stderr?: unknown };
+  if (code === 'ENOENT') return 'git is not installed';
+  const [firstLine] = String(stderr ?? '')
+    .trim()
+    .split('\n');
+  return firstLine || (error instanceof Error ? error.message : String(error));
+}
+
+/** The files to look for projects in, from Git when `cwd` is in a repository. */
+function listFiles(cwd: string, isRepository: boolean): FileList {
+  if (!isRepository) return walkFiles(cwd);
+  let list: FileList;
+  try {
+    list = gitFiles(cwd);
+  } catch (error) {
+    Print.log(
+      `Could not list the files in Git (${describeGitError(error)}), so every folder was looked through instead, ` +
+        'including ones Git ignores',
+      LogLevel.warn,
+    );
+    // Not the list Git would give, so a project that isn't in it may still exist
+    return { ...walkFiles(cwd), partial: true };
+  }
+  // Someone who scans a folder means what is in it, even if Git ignores that
+  const here = fs.readdirSync(cwd, { withFileTypes: true }).filter((entry) => !entry.isDirectory());
+  return { ...list, files: [...new Set([...list.files, ...here.map(({ name }) => name)])] };
+}
+
+/** The folder of the project that a file is the lockfile of, or undefined if it isn't one. */
+function projectFolderOf(language: LanguageModule, file: string): string | undefined {
+  const slash = file.lastIndexOf('/');
+  return language.projectFolder(slash === -1 ? '' : file.slice(0, slash), file.slice(slash + 1));
 }
 
 /** An `--exclude` value as a path relative to `cwd`. */
@@ -119,7 +226,8 @@ export function findProjects({
   const found = new Map<string, Set<LanguageModule>>();
   const manifests: { folder: string; ecosystem: Ecosystem }[] = [];
   const unsupported: { language: string; ecosystem?: Ecosystem; folder: string }[] = [];
-  for (const file of gitFiles(cwd) ?? walkFiles(cwd)) {
+  const { files, ...list } = listFiles(cwd, repositoryRoot !== undefined);
+  for (const file of files) {
     const slash = file.lastIndexOf('/');
     const name = file.slice(slash + 1);
     const folder = slash === -1 ? '' : file.slice(0, slash);
@@ -132,8 +240,7 @@ export function findProjects({
     }
     for (const language of LANGUAGES) {
       const projectFolder = language.projectFolder(folder, name);
-      // Git still lists a tracked file that has been deleted
-      if (projectFolder === undefined || !fs.existsSync(path.join(cwd, file))) continue;
+      if (projectFolder === undefined) continue;
       found.set(projectFolder, (found.get(projectFolder) ?? new Set()).add(language));
     }
   }
@@ -145,11 +252,37 @@ export function findProjects({
     unread.set(language, (unread.get(language) ?? new Set()).add(toPath(folder)));
   }
 
+  /** Folders that aren't scanned although these files say they are projects. */
+  const foldersOf = (lockFiles: string[]) => {
+    const folders = lockFiles.flatMap((file) => LANGUAGES.map((language) => projectFolderOf(language, file)));
+    return [...new Set(folders)].filter(
+      (folder) => folder !== undefined && !found.has(folder) && !isSkipped(folder) && !isExcluded(folder),
+    ) as string[];
+  };
+  const ignored = foldersOf(list.ignored);
+  const notCheckedOut = foldersOf(list.missing);
+
   // A workspace member has no lockfile of its own, because the one above covers it
-  const isLocked = (folder: string, ecosystem: Ecosystem): boolean =>
-    [...(found.get(folder) ?? [])].some((language) => language.ecosystem === ecosystem) ||
-    (folder !== '' && isLocked(folder.slice(0, Math.max(folder.lastIndexOf('/'), 0)), ecosystem));
-  const unlocked = manifests.filter(({ folder, ecosystem }) => !isLocked(folder, ecosystem));
+  const covered = new Map<string, ReadonlySet<string> | undefined>();
+  const covers = (language: LanguageModule, above: string, folder: string) => {
+    const key = `${language.ecosystem}\0${above}`;
+    if (!covered.has(key)) covered.set(key, language.covers(path.join(cwd, above)));
+    // Without an answer it gets the benefit of the doubt
+    return covered.get(key)?.has(above ? folder.slice(above.length + 1) : folder) ?? true;
+  };
+  const isLocked = (folder: string, ecosystem: Ecosystem): boolean => {
+    const language = LANGUAGES.find((candidate) => candidate.ecosystem === ecosystem)!;
+    if (found.get(folder)?.has(language)) return true;
+    for (let above = folder; above !== '';) {
+      above = above.slice(0, Math.max(above.lastIndexOf('/'), 0));
+      if (found.get(above)?.has(language) && covers(language, above, folder)) return true;
+    }
+    return !language.declaresDependencies(path.join(cwd, folder));
+  };
+  const unlocked = manifests.filter(
+    ({ folder, ecosystem }) =>
+      !ignored.includes(folder) && !notCheckedOut.includes(folder) && !isLocked(folder, ecosystem),
+  );
 
   const projects: FoundProject[] = [];
   const skipped: string[] = [];
@@ -170,6 +303,8 @@ export function findProjects({
     skipped,
     unsupported: [...unread].map(([language, paths]) => ({ language, paths: [...paths].sort() })),
     unlocked: [...new Set(unlocked.map(({ folder }) => toPath(folder)))].sort(),
-    partial: prefix !== '' || excluded.length > 0,
+    ignored: ignored.map(toPath).sort(),
+    notCheckedOut: notCheckedOut.map(toPath).sort(),
+    partial: prefix !== '' || excluded.length > 0 || list.partial || list.missing.length > 0,
   };
 }

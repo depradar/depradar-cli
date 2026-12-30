@@ -137,8 +137,13 @@ See the results at https://app.depradar.com/acme/acme:shop/main
 ```
 
 - A workspace that shares one lockfile is one project. So is a folder with both a `package-lock.json` and a `uv.lock`.
-- Folders with a `package.json` or `pyproject.toml` but no lockfile are named, because they can't be scanned.
-- It looks at the files Git tracks, and new ones it doesn't ignore. Outside a Git repository it looks through every folder.
+- Folders whose `package.json` or `pyproject.toml` asks for packages, but that have no lockfile and aren't in a workspace,
+  are named, because they can't be scanned.
+- It looks at the files Git tracks, and new ones it doesn't ignore. A lockfile that Git ignores is only read in the folder
+  the scan runs in, and named elsewhere. Without Git, it looks through every folder except virtual environments and build
+  output.
+- In a sparse checkout, projects that aren't checked out are named and keep their last results. Projects in Git submodules
+  belong to their own repository, so scan them there.
 - Folders named `test`, `tests`, `__tests__`, `fixtures`, `__fixtures__`, `testdata`, `example`, `examples`, `vendor`,
   `third_party` and `node_modules` are skipped, with everything below them. To scan one, run the scan from inside it.
 - `--exclude docs` leaves a folder out of one scan. To leave a project out of every scan, ignore it in DepRadar.
@@ -159,10 +164,11 @@ What a requirements file can tell DepRadar depends on how it was made:
 | --- | --- | --- |
 | Compiled with `pip-compile` or `uv pip compile` | `amqp==5.4.2` with `# via kombu` | Every package, and what brought it in |
 | Exact versions, as from `pip freeze` | `requests==2.32.3` | Every listed package, but not what brought it in |
-| Ranges or no version | `requests>=2.0` | Listed as having no exact version, and not checked |
+| Ranges, no version, or a Git or other URL | `requests>=2.0` | Listed as having no exact version, and not checked |
 
 DepRadar doesn't guess a version it can't see. To have every package checked, lock them with `uv pip compile` or
 `pip-compile`. Files with `dev`, `test`, `lint` or `docs` in their name are read as development dependencies.
+Constraints files only supply versions. If a line can't be read, the scan says which.
 
 ### Runtime Detection
 
@@ -214,7 +220,8 @@ against the upload schema, and needs no API key. A scan sends:
 - each project's package manager, Node.js and Python versions, and packages with their versions and how they depend on
   each other
 
-It never sends your source code, environment variables or secrets.
+It never sends your source code, environment variables, secrets or paths outside the repository. Usernames, passwords and
+query strings are removed from URLs.
 
 ### Failing a Build on Vulnerabilities
 
@@ -248,6 +255,7 @@ New issues by severity: 1 critical, 1 medium
 - Each severity includes everything above it. Malicious packages rank above critical, so every severity includes them.
 - Unscored advisories only count with `--fail-on low`. The severity counts always show them.
 - Advisories your team has accepted for the project don't count.
+- If a project can't be uploaded, the others are still checked, and the CLI names the one that wasn't.
 - If the check isn't finished within 2 minutes, DepRadar can't be reached or the upload is rate limited, the scan prints
   a warning and passes. With `--fail-on-error` it exits 1 instead.
 - If only some packages couldn't be checked, the CLI says how many, and the result covers the rest.

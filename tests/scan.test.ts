@@ -3,6 +3,7 @@ import path from 'path';
 import { PackageManager, ProjectAction, scanCreateRequestSchema, scanProjectRequestSchema } from '@depradar/schema';
 import * as detection from '../src/libs/repositoryDetection';
 import { scan as runScan, ScanOptions, shouldFailOnError } from '../src/libs/scan';
+import { git } from './gitRepo';
 import { loadFixtures } from './lockFile/fixtures';
 import { apiError, json, mockApi, RESULTS_URL } from './mocks/api';
 import { mockCi } from './mocks/ci';
@@ -166,6 +167,12 @@ describe('scan', () => {
       expect(printed('info')).toMatch(/\(root\) +npm +25 packages +unchanged/);
     });
 
+    it('leaves DepRadar to finish the scan when everything was uploaded', async () => {
+      const api = mockApi();
+      expect(await scan()).toBe(true);
+      expect(api.finished()).toEqual([]);
+    });
+
     it('says which were ignored or over the limit', async () => {
       const api = mockApi({ actions: { '.': ProjectAction.Ignored, 'apps/web': ProjectAction.OverLimit } });
 
@@ -190,6 +197,7 @@ describe('scan', () => {
 
       expect(await scan()).toBe(false);
       expect(api.uploads()).toHaveLength(2);
+      expect(api.finished()).toEqual([['/v1/scans/scan-1', { finished: true }]]);
       expect(printed('warn')).toContain('(root): Upload rejected by DepRadar: Too many packages');
       expect(printed('warn')).toContain('Part of the scan was not uploaded; the build continues.');
       expect(printed('info')).toMatch(/\(root\) +npm +25 packages +not uploaded/);
@@ -211,6 +219,44 @@ describe('scan', () => {
     expect(printed('warn')).toMatch(/Could not read broken: .*package-lock\.json/);
     expect(printed('info')).toMatch(/broken +not read +0 packages +could not be read/);
     process.chdir(originalCwd);
+  });
+
+  describe('with a lockfile it cannot read', () => {
+    const dir = tempProject({ 'broken/package-lock.json': '{' });
+    addFixture(dir, NPM);
+    beforeEach(() => process.chdir(dir));
+
+    it('says nothing of it in a project the team ignores', async () => {
+      mockApi({ actions: { broken: ProjectAction.Ignored } });
+      expect(await scan({ failOnError: true })).toBe(true);
+      expect(printed('error')).toBe('');
+      expect(printed('info')).toMatch(/broken +ignored in DepRadar/);
+    });
+
+    it('still says so when the scan cannot start', async () => {
+      mockApi({ scan: [() => apiError(403, 'repository_limit', 'Your plan allows 5')] });
+      expect(await scan()).toBe(false);
+      expect(printed('warn')).toMatch(/Could not read broken: /);
+      expect(printed('warn')).toContain('Your plan allows 5');
+    });
+
+    it('fails a dry run', async () => {
+      expect(await scan({ dryRun: true })).toBe(false);
+      expect(printed('warn')).toMatch(/Could not read broken: /);
+    });
+  });
+
+  it('sends as many skipped folders as fit, without the rest counting as deleted', async () => {
+    const dir = tempProject(
+      Object.fromEntries(Array.from({ length: 1_001 }, (_, i) => [`examples/${i}/requirements.txt`, 'a==1\n'])),
+    );
+    addFixture(dir, NPM);
+    process.chdir(dir);
+    const api = mockApi();
+
+    expect(await scan()).toBe(true);
+    expect(api.scan().skippedPaths).toHaveLength(1_000);
+    expect(api.scan().partial).toBe(true);
   });
 
   it('scans a folder with two languages as one project', async () => {
@@ -306,6 +352,17 @@ describe('scan', () => {
       expect(output.warn).toHaveBeenCalledWith(expect.stringMatching(/^Scan failed: No lock file found/));
       expect(await scan({ failOnError: true })).toBe(false);
       expect(output.error).toHaveBeenCalledWith(expect.stringMatching(/^Scan failed: No lock file found/));
+    });
+
+    it('says when Git ignores every lockfile', async () => {
+      const dir = tempProject({ '.gitignore': 'uv.lock\n', 'api/uv.lock': 'version = 1\n' });
+      git(dir, 'init', '-q');
+      process.chdir(dir);
+
+      expect(await scan()).toBe(false);
+      expect(printed('warn')).toContain(
+        'The only projects here have a lockfile that Git ignores: api. To scan one, run the scan from inside it.',
+      );
     });
 
     it('says when every project is in a skipped folder', async () => {

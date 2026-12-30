@@ -15,6 +15,7 @@ import {
   ScanProjectRequest,
   scanProjectRequestSchema,
   scanProjectResponseSchema,
+  ScanUpdateRequest,
 } from '@depradar/schema';
 import packageJson from '../../package.json';
 
@@ -106,7 +107,7 @@ export default class ApiClient {
     const url = `${this.apiUrl}/v1/scans`;
     Print.log({ url, body }, LogLevel.verbose);
 
-    const response = await this.post(url, JSON.stringify(body));
+    const response = await this.send('POST', url, JSON.stringify(body));
     if (!response.ok) throw await this.rejection(response);
 
     const result = scanCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
@@ -125,7 +126,7 @@ export default class ApiClient {
     const url = `${this.apiUrl}/v1/scans/${encodeURIComponent(scanId)}/projects`;
     Print.log({ url, body }, LogLevel.verbose);
 
-    const response = await this.post(url, gzipSync(JSON.stringify(body)), { 'Content-Encoding': 'gzip' });
+    const response = await this.send('POST', url, gzipSync(JSON.stringify(body)), { 'Content-Encoding': 'gzip' });
     if (!response.ok) throw await this.rejection(response);
 
     const result = scanProjectResponseSchema.safeParse(await response.json().catch(() => undefined));
@@ -134,6 +135,19 @@ export default class ApiClient {
       return { rateLimited: true };
     }
     return { rateLimited: false };
+  }
+
+  /**
+   * Tells DepRadar that nothing more will arrive for a scan, so it doesn't wait for a project that couldn't be uploaded.
+   * @throws ScanError if it could not be told.
+   */
+  async finishScan(scanId: string): Promise<void> {
+    const url = `${this.apiUrl}/v1/scans/${encodeURIComponent(scanId)}`;
+    const body: ScanUpdateRequest = { finished: true };
+    Print.log({ url, body }, LogLevel.verbose);
+
+    const response = await this.send('PATCH', url, JSON.stringify(body));
+    if (!response.ok) throw await this.rejection(response);
   }
 
   /**
@@ -173,8 +187,9 @@ export default class ApiClient {
     return result.data;
   }
 
-  /** POSTs the body, retrying once after a network error, timeout or 5xx. Returns the last response. */
-  private async post(
+  /** Sends the body, retrying once after a network error, timeout or 5xx. Returns the last response. */
+  private async send(
+    method: 'POST' | 'PATCH',
     url: string,
     body: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string> = {},
@@ -183,7 +198,7 @@ export default class ApiClient {
       let problem: string;
       try {
         const response = await fetch(url, {
-          method: 'POST',
+          method,
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${this.apiKey}`,

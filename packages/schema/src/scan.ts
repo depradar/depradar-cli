@@ -3,7 +3,8 @@ import { Ecosystem, ScanErrorCode } from './enums';
 import { languageGraphSchema } from './graph';
 import { branchNameSchema, projectPathSchema, repositoryNameSchema } from './names';
 
-const MAX_PROJECTS = 1_000;
+/** The most projects, and the most skipped folders, that one scan can list. */
+export const MAX_PROJECTS = 1_000;
 
 /** One language of a project: a hash of the graph that was read, or why it couldn't be. */
 const languageSummarySchema = z.union([
@@ -43,7 +44,10 @@ export const scanCreateRequestSchema = z
       .min(1)
       .max(MAX_PROJECTS)
       .refine((projects) => new Set(projects.map(({ path }) => path)).size === projects.length, 'Project paths repeat'),
-    /** Folders with dependencies that were left out because of their name, such as `examples/basic`. */
+    /**
+     * Folders with dependencies that were left out because of their name, such as `examples/basic`. When there are too
+     * many to list, `partial` has to be set, or the rest would count as deleted.
+     */
     skippedPaths: z.array(projectPathSchema).max(MAX_PROJECTS),
   })
   .strict();
@@ -85,6 +89,13 @@ export const scanProjectResponseSchema = z.object({
   rateLimited: z.boolean().optional(),
 });
 
+/**
+ * Body of `PATCH /v1/scans/{id}`. Finishes a scan without the projects that haven't arrived, for a client that couldn't
+ * upload them. The server otherwise waits for a few minutes.
+ */
+export const scanUpdateRequestSchema = z.object({ finished: z.literal(true) }).strict();
+
+export type ScanUpdateRequest = z.infer<typeof scanUpdateRequestSchema>;
 export type ScanCreateRequest = z.infer<typeof scanCreateRequestSchema>;
 export type ScanCreateResponse = z.infer<typeof scanCreateResponseSchema>;
 export type ScanProjectRequest = z.infer<typeof scanProjectRequestSchema>;
