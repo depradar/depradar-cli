@@ -1,0 +1,18 @@
+[project]
+name = "shop"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["core", "celery[redis]~=5.4", "Django>=5.1,<5.2", "requests"]
+
+[project.optional-dependencies]
+postgres = ["psycopg2-binary"]
+
+[dependency-groups]
+dev = ["pytest"]
+lint = ["ruff"]
+
+[tool.uv.sources]
+core = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/*"]

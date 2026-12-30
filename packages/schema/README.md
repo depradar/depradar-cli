@@ -5,10 +5,16 @@ Zod schemas and TypeScript types for the request and response bodies of the DepR
 can't drift apart.
 
 ```ts
-import { snapshotCreateRequestSchema, type SnapshotCreateRequest } from '@depradar/schema';
+import { scanCreateRequestSchema, type ScanCreateRequest } from '@depradar/schema';
 
-const body: SnapshotCreateRequest = snapshotCreateRequestSchema.parse(input);
+const body: ScanCreateRequest = scanCreateRequestSchema.parse(input);
 ```
+
+A scan is a few requests:
+
+1. `POST /v1/scans` lists the projects found, with a hash of each one's packages. The answer says which to send.
+2. `POST /v1/scans/{id}/projects` sends the packages of one project.
+3. `GET /v1/scans/{id}/issues` answers with the vulnerabilities, once every project has been checked.
 
 `zod` (v4) is a peer dependency.
 

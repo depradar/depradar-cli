@@ -1,13 +1,16 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { RelationshipType } from '@depradar/schema';
-import PackageLockParser from '@/libs/lockFile/parsers/packageLockParser';
-import PnpmLockParser from '@/libs/lockFile/parsers/pnpmLockParser';
-import YarnLockParser, { parseClassicSyntax, parseResolutions } from '@/libs/lockFile/parsers/yarnLockParser';
-import BunLockParser, { parseJsonWithTrailingCommas } from '@/libs/lockFile/parsers/bunLockParser';
+import PackageLockParser from '@/libs/languages/javascript/parsers/packageLockParser';
+import PnpmLockParser from '@/libs/languages/javascript/parsers/pnpmLockParser';
+import YarnLockParser, {
+  parseClassicSyntax,
+  parseResolutions,
+} from '@/libs/languages/javascript/parsers/yarnLockParser';
+import BunLockParser, { parseJsonWithTrailingCommas } from '@/libs/languages/javascript/parsers/bunLockParser';
 import { LogLevel, Print } from '@/utils/print';
 import { edgeStrings, FIXTURES_DIR } from './fixtures';
+import { tempProject } from '../tempProject';
 
 /**
  * Cases the generated fixtures cannot easily reach (out-of-date or damaged lockfiles, unusual
@@ -22,15 +25,6 @@ afterEach(() => log.mockRestore());
 
 const warnings = () =>
   log.mock.calls.filter(([, level]) => level === LogLevel.warn).map(([message]) => String(message));
-
-function tempProject(files: Record<string, unknown>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
-  for (const [file, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), typeof content === 'string' ? content : JSON.stringify(content));
-  }
-  return dir;
-}
 
 const npmLock = (packages: Record<string, unknown>, lockfileVersion = 3) =>
   JSON.stringify({ name: 'project', lockfileVersion, packages });
@@ -125,7 +119,7 @@ describe('PackageLockParser', () => {
   });
 
   it('returns an empty graph for a lockfile without packages', () => {
-    expect(parser.parse(npmLock({}))).toEqual({ components: [], relationships: [] });
+    expect(parser.parse(npmLock({}))).toEqual({ packages: [], relationships: [] });
   });
 
   it('warns when the lockfile format is newer than it knows', () => {
@@ -133,12 +127,9 @@ describe('PackageLockParser', () => {
     expect(warnings()[0]).toMatch(/lockfileVersion 4 is newer/);
   });
 
-  it('names the file in errors for invalid JSON and merge conflicts', () => {
+  it('names the file in errors for invalid JSON', () => {
     expect(() => new PackageLockParser('npm-shrinkwrap.json').parse('{ "packages": ')).toThrow(
       /^Could not parse npm-shrinkwrap.json/,
-    );
-    expect(() => parser.parse('{\n<<<<<<< HEAD\n  "a": 1\n=======\n  "a": 2\n>>>>>>> main\n}')).toThrow(
-      'package-lock.json contains unresolved git merge conflicts',
     );
   });
 });
@@ -186,7 +177,7 @@ describe('PnpmLockParser', () => {
         'snapshots: {}',
       ].join('\n'),
     );
-    expect(graph).toEqual({ components: [], relationships: [] });
+    expect(graph).toEqual({ packages: [], relationships: [] });
     expect(warnings()).toEqual([
       'gone@1.0.0 is required by the project but missing from pnpm-lock.yaml; the lockfile may be out of date',
     ]);
@@ -204,12 +195,11 @@ describe('PnpmLockParser', () => {
         '  a@1.10: {}',
       ].join('\n'),
     );
-    expect(graph.components.map((c) => c.id)).toEqual(['a@1.10']);
+    expect(graph.packages.map((c) => c.id)).toEqual(['a@1.10']);
   });
 
-  it('rejects malformed YAML and merge conflicts', () => {
+  it('rejects malformed YAML', () => {
     expect(() => parser.parse('importers:\n  .: [unclosed')).toThrow(/^Could not parse pnpm-lock.yaml/);
-    expect(() => parser.parse("lockfileVersion: '9.0'\n<<<<<<< HEAD\n>>>>>>> main\n")).toThrow(/merge conflicts/);
   });
 });
 
@@ -586,7 +576,7 @@ describe('BunLockParser', () => {
         packages: { lib: ['lib@github:owner/lib#abc1234', {}, 'owner-lib-abc1234'] },
       }),
     );
-    expect(graph.components.map((c) => c.id)).toEqual(['lib@github:owner/lib#abc1234']);
+    expect(graph.packages.map((c) => c.id)).toEqual(['lib@github:owner/lib#abc1234']);
   });
 
   it('warns when the lockfile format is newer than it knows', () => {
@@ -650,7 +640,10 @@ describe('credentials in dependency URLs', () => {
     ],
     [
       'yarn.lock',
-      () => new YarnLockParser().parse(['# yarn lockfile v1', '', `"lib@${TARBALL}":`, `  version "${TARBALL}"`, ''].join('\n')),
+      () =>
+        new YarnLockParser().parse(
+          ['# yarn lockfile v1', '', `"lib@${TARBALL}":`, `  version "${TARBALL}"`, ''].join('\n'),
+        ),
       CLEAN_TARBALL,
     ],
     [
@@ -669,7 +662,7 @@ describe('credentials in dependency URLs', () => {
 
   it.each(lockfiles)('are not included in the graph from %s', (_name, parse, expected) => {
     const graph = parse();
-    expect(graph.components.map((component) => component.id)).toEqual([expected]);
+    expect(graph.packages.map((pkg) => pkg.id)).toEqual([expected]);
     expect(JSON.stringify(graph)).not.toContain('s3cret');
   });
 
@@ -689,4 +682,39 @@ describe('credentials in dependency URLs', () => {
     expect(warnings()).toHaveLength(1);
     expect(warnings()[0]).not.toContain('s3cret');
   });
+});
+
+describe('lockfiles that are empty or cut short', () => {
+  it.each([
+    ['package-lock.json', new PackageLockParser(), '{}'],
+    ['pnpm-lock.yaml', new PnpmLockParser(), ''],
+    ['pnpm-lock.yaml', new PnpmLockParser(), 'settings:\n  autoInstallPeers: true\n'],
+    ['yarn.lock', new YarnLockParser(), ''],
+    ['bun.lock', new BunLockParser(), '{}'],
+  ])('are refused: %s', (name, parser, content) => {
+    expect(() => parser.parse(content)).toThrow(`${name} is empty or incomplete`);
+  });
+
+  it.each([
+    [new PackageLockParser(), '{ "lockfileVersion": 3 }'],
+    [new PnpmLockParser(), "lockfileVersion: '9.0'\n"],
+    [
+      new YarnLockParser(),
+      '# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.\n# yarn lockfile v1\n\n\n',
+    ],
+    [new BunLockParser(), '{ "lockfileVersion": 1, "workspaces": { "": { "name": "x", }, }, "packages": {}, }'],
+  ])('are not confused with those of a project without packages', (parser, content) => {
+    expect(parser.parse(content)).toEqual({ packages: [], relationships: [] });
+  });
+});
+
+it('leaves out the folders of a package installed from a file', () => {
+  const lock = {
+    lockfileVersion: 1,
+    workspaces: { '': { dependencies: { lib: 'file:/home/me/private/lib-1.0.0.tgz' } } },
+    packages: { lib: ['lib@file:/home/me/private/lib-1.0.0.tgz', {}, ''] },
+  };
+  expect(new BunLockParser().parse(JSON.stringify(lock)).packages).toEqual([
+    { id: 'lib@file:lib-1.0.0.tgz', name: 'lib', version: 'file:lib-1.0.0.tgz' },
+  ]);
 });

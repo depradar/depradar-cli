@@ -1,58 +1,56 @@
 import { LogLevel, Print } from '../utils/print';
 import { ScanError } from '../utils/failure';
 import { isCi } from './ciProviders';
+import { gzipSync } from 'zlib';
 import { z } from 'zod';
 import {
   apiErrorSchema,
+  ScanCreateRequest,
+  scanCreateRequestSchema,
+  ScanCreateResponse,
+  scanCreateResponseSchema,
   ScanErrorCode,
-  SnapshotCreateRequest,
-  snapshotCreateRequestSchema,
-  snapshotCreateResponseSchema,
-  SnapshotIssuesResponse,
-  snapshotIssuesResponseSchema,
+  ScanIssuesQuery,
+  ScanIssuesResponse,
+  scanIssuesResponseSchema,
+  ScanProjectRequest,
+  scanProjectRequestSchema,
+  scanProjectResponseSchema,
+  ScanUpdateRequest,
 } from '@depradar/schema';
 import packageJson from '../../package.json';
 
-/** The ingest request minus `cliVersion`, which the client fills in. */
-export type ScanBody = Omit<SnapshotCreateRequest, 'cliVersion'>;
-
 export const DEFAULT_API_URL = 'https://api.depradar.com';
-export const DEFAULT_APP_URL = 'https://app.depradar.com';
 
 export const REQUEST_TIMEOUT_MS = 30_000;
 export const RETRY_DELAY_MS = 2_000;
 const MAX_ATTEMPTS = 2;
 
 /**
- * The request body for a scan, checked against the server's schema so a malformed payload is caught here, with a
- * readable message, rather than as a 400 from the server.
- * @throws ScanError if the body fails validation.
+ * Checks a request against the server's schema, so a malformed one is caught here, with a readable message, rather than
+ * as a 400 from the server.
+ * @throws ScanError if it fails validation.
  */
-export function buildRequestBody(scan: ScanBody): SnapshotCreateRequest {
-  const body: SnapshotCreateRequest = {
-    ...scan,
-    cliVersion: packageJson.version,
-  };
-
-  const validation = snapshotCreateRequestSchema.safeParse(body);
+function checked<T>(schema: z.ZodType<T>, body: T): T {
+  const validation = schema.safeParse(body);
   if (!validation.success) {
     throw new ScanError('Scan results failed validation and were not uploaded', z.prettifyError(validation.error), {
       error: ScanErrorCode.InvalidResults,
-      packageManager: scan.packageManager,
     });
   }
   return body;
 }
 
+export function buildScanRequest(scan: Omit<ScanCreateRequest, 'cliVersion'>): ScanCreateRequest {
+  return checked(scanCreateRequestSchema, { ...scan, cliVersion: packageJson.version });
+}
+
+export function buildProjectRequest(project: ScanProjectRequest): ScanProjectRequest {
+  return checked(scanProjectRequestSchema, project);
+}
+
 /** A request that failed in a way that may not last. */
 export class RetryableError extends Error {}
-
-/** `snapshotId` is missing when the upload wasn't processed, or the server is too old to send it. */
-export interface Upload {
-  snapshotId?: string;
-  unchanged?: boolean;
-  rateLimited?: boolean;
-}
 
 function parseJson(text: string): unknown {
   try {
@@ -102,44 +100,45 @@ export default class ApiClient {
   }
 
   /**
-   * Uploads the scan results. A rate-limited upload is not an error: the server received it and DepRadar already
-   * has a recent snapshot.
-   * @returns what is needed to ask for the snapshot's issues.
-   * @throws ScanError if the results could not be uploaded.
+   * Tells DepRadar which projects were found.
+   * @returns the scan's id, the link to its results, and what to do about each project.
+   * @throws ScanError if DepRadar couldn't be reached or refused the scan.
    */
-  async uploadScanResults(scan: ScanBody): Promise<Upload> {
-    const body = buildRequestBody(scan);
-
-    const url = `${this.apiUrl}/v1/snapshots`;
-    Print.log({ url, body }, LogLevel.verbose);
-
-    const response = await this.post(url, JSON.stringify(body));
-
-    if (!response.ok) {
-      throw await this.rejection(response);
+  async startScan(body: ScanCreateRequest): Promise<ScanCreateResponse> {
+    const response = await this.send('POST', '', body);
+    const result = scanCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
+    if (!result.success) {
+      throw new ScanError('Upload failed: the DepRadar API gave an answer this version of the CLI does not understand');
     }
-
-    const result = snapshotCreateResponseSchema.safeParse(await response.json().catch(() => undefined));
-    if (result.success && result.data.rateLimited) {
-      Print.log(result.data.message, LogLevel.warn);
-      return { rateLimited: true };
-    }
-
-    const resultsUrl = (result.success && result.data.url) || this.appUrl();
-    Print.log(`Scan results uploaded successfully, view them now at ${resultsUrl}`, LogLevel.info);
-    return result.success ? { snapshotId: result.data.id, unchanged: result.data.unchanged } : {};
+    return result.data;
   }
 
   /**
-   * Asks once for the issues in an uploaded snapshot.
+   * Uploads the packages of one project of a scan. A rate-limited upload is not an error: the server received it and
+   * DepRadar already has recent results. `rateLimited` is what it says about that.
+   * @throws ScanError if it could not be uploaded.
+   */
+  async uploadProject(scanId: string, body: ScanProjectRequest): Promise<{ rateLimited?: string }> {
+    const response = await this.send('POST', `/${encodeURIComponent(scanId)}/projects`, body, { gzip: true });
+    const result = scanProjectResponseSchema.safeParse(await response.json().catch(() => undefined));
+    return result.success && result.data.rateLimited ? { rateLimited: result.data.message } : {};
+  }
+
+  /**
+   * Tells DepRadar that nothing more will arrive for a scan, so it doesn't wait for a project that couldn't be uploaded.
+   * @throws ScanError if it could not be told.
+   */
+  async finishScan(scanId: string): Promise<void> {
+    const body: ScanUpdateRequest = { finished: true };
+    await this.send('PATCH', `/${encodeURIComponent(scanId)}`, body);
+  }
+
+  /**
+   * Asks once for the issues in a scan.
    * @throws RetryableError when asking again might work, or ScanError when it won't.
    */
-  async getSnapshotIssues(
-    snapshotId: string,
-    query: Record<string, string>,
-    timeoutMs: number,
-  ): Promise<SnapshotIssuesResponse> {
-    const url = `${this.apiUrl}/v1/snapshots/${encodeURIComponent(snapshotId)}/issues?${new URLSearchParams(query)}`;
+  async getScanIssues(scanId: string, query: ScanIssuesQuery, timeoutMs: number): Promise<ScanIssuesResponse> {
+    const url = `${this.apiUrl}/v1/scans/${encodeURIComponent(scanId)}/issues?${new URLSearchParams(query)}`;
     Print.log({ url }, LogLevel.verbose);
 
     let response: Response;
@@ -164,31 +163,51 @@ export default class ApiClient {
         error.success ? error.data.error.message : `the DepRadar API returned ${describeStatus(response)}`,
       );
     }
-    const result = snapshotIssuesResponseSchema.safeParse(body);
+    const result = scanIssuesResponseSchema.safeParse(body);
     if (!result.success) {
       throw new ScanError('the DepRadar API gave an answer this version of the CLI does not understand');
     }
     return result.data;
   }
 
-  /** POSTs the body, retrying once after a network error, timeout or 5xx. Returns the last response. */
-  private async post(url: string, body: string): Promise<Response> {
+  /**
+   * Sends a request about a scan.
+   * @param path what comes after `/v1/scans`.
+   * @throws ScanError if DepRadar couldn't be reached or refused it.
+   */
+  private async send(
+    method: 'POST' | 'PATCH',
+    path: string,
+    body: object,
+    { gzip = false }: { gzip?: boolean } = {},
+  ): Promise<Response> {
+    const url = `${this.apiUrl}/v1/scans${path}`;
+    Print.log({ url, body }, LogLevel.verbose);
+    const json = JSON.stringify(body);
+    const response = await this.request(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.apiKey}`,
+        ...(gzip && { 'Content-Encoding': 'gzip' }),
+      },
+      body: gzip ? gzipSync(json) : json,
+    });
+    if (!response.ok) throw await this.rejection(response);
+    return response;
+  }
+
+  /** Retries once after a network error, timeout or 5xx. Returns the last response. */
+  private async request(url: string, init: RequestInit): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       let problem: string;
       try {
         const response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.apiKey}`,
-          },
-          body,
+          ...init,
           // Also bounds reading the response body, which uses the same signal.
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
-        if (response.status < 500 || attempt === MAX_ATTEMPTS) {
-          return response;
-        }
+        if (response.status < 500 || attempt === MAX_ATTEMPTS) return response;
         problem = `the DepRadar API returned ${describeStatus(response)}`;
         await response.body?.cancel().catch(() => {});
       } catch (error) {
@@ -226,10 +245,5 @@ export default class ApiClient {
       return 'the key passed with --api-key';
     }
     return `the DEPRADAR_API_KEY ${isCi(process.env) ? 'secret' : 'environment variable'}`;
-  }
-
-  /** Where to send people if the server didn't return a results link. Self-hosted installs serve the app and API from one origin. */
-  private appUrl(): string {
-    return process.env.DEPRADAR_API_URL ? this.apiUrl : DEFAULT_APP_URL;
   }
 }

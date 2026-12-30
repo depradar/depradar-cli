@@ -49,8 +49,8 @@ const packages = [...packageDirs]
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     return { dir, name: pkg.name, version: pkg.version, license: pkg.license, homepage: pkg.homepage };
   })
-  // The CLI's own code is covered by LICENSE and NOTICE at the package root.
-  .filter((pkg) => pkg.name !== rootPackage.name)
+  // Our own code, including the schema package, is covered by LICENSE and NOTICE at the package root.
+  .filter((pkg) => pkg.name !== rootPackage.name && !pkg.name.startsWith('@depradar/'))
   .sort((a, b) => a.name.localeCompare(b.name));
 
 const missing = [];

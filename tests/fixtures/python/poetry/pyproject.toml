@@ -1,0 +1,20 @@
+[project]
+name = "shop"
+version = "0.1.0"
+requires-python = ">=3.11,<4.0"
+dependencies = ["requests>=2.32", "celery[redis] (>=5.4,<6.0)"]
+
+[project.optional-dependencies]
+postgres = ["psycopg2-binary>=2.9"]
+
+[tool.poetry]
+package-mode = false
+
+[tool.poetry.dependencies]
+Django = "~5.1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0"
+
+[dependency-groups]
+lint = ["ruff"]

@@ -8,7 +8,7 @@
 
 <img alt="Static Badge" src="https://img.shields.io/badge/STATUS-IN EARLY ACCESS-red?style=for-the-badge&labelColor=%23000000">
 <a href="https://github.com/depradar/depradar-cli/blob/main/LICENSE">
-<img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-Apache%202.0-green?style=for-the-badge&labelColor=%23000000"></a>
+<img alt="Static Badge" src="https://img.shields.io/badge/LICENSE-FSL--1.1-green?style=for-the-badge&labelColor=%23000000"></a>
 
 </div>
 
@@ -18,7 +18,10 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ## Features
 
-- 📊 **Dependency Scanning**: Reads your full dependency tree from your lockfile: npm (`package-lock.json`, `npm-shrinkwrap.json`), pnpm (`pnpm-lock.yaml`), Yarn classic and Yarn 2+ (`yarn.lock`), and Bun (`bun.lock`), including workspaces
+- 📊 **Dependency Scanning**: Reads your full dependency tree from your lockfiles, in every project of a repository:
+  - JavaScript and TypeScript: npm (`package-lock.json`, `npm-shrinkwrap.json`), pnpm (`pnpm-lock.yaml`), Yarn classic
+    and Yarn 2+ (`yarn.lock`), and Bun (`bun.lock`), including workspaces
+  - Python: uv (`uv.lock`), Poetry (`poetry.lock`), `pylock.toml` and requirements files
 - 🔄 **Repository Integration**: Tracks dependencies across different repositories and branches
 - 🔒 **Security Monitoring**: View potential security issues in your dashboard
 - 📈 **Team Visibility**: Share dependency insights with your entire team
@@ -34,7 +37,14 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
 
 ### Requirements
 
-- Node.js 22.12.0 or later (any current LTS release: 22, 24 or 26)
+Node.js 22.12.0 or later (any current LTS release: 22, 24 or 26), or one of these:
+
+- **Python tooling:** `uvx depradar-cli scan` runs the same CLI. It needs no Node.js on Linux x64, and does on other
+  systems. The name includes `-cli` because the `depradar` package on PyPI is a different project, which isn't connected
+  to DepRadar.
+- **Linux x64 without either:** each [release](https://github.com/depradar/depradar-cli/releases) has the CLI as one
+  program, `depradar-linux-x64.tar.gz`, with a checksum. It needs glibc, so not Alpine Linux. To check where it was
+  built, run `gh attestation verify depradar-linux-x64.tar.gz --repo depradar/depradar-cli`.
 
 ### Quick Setup
 
@@ -49,7 +59,7 @@ DepRadar is a powerful CLI tool for secure, simplified dependency management. It
    ```
 4. Open the link the CLI prints, or go to [app.depradar.com](https://app.depradar.com)
 
-Run it from the directory that holds the lock file. In a workspace, that is the root.
+Run it from the root of the repository. It finds every project below, so a monorepo needs one command too.
 
 ## Usage
 
@@ -64,8 +74,9 @@ npx depradar scan [options]
 - `-k, --api-key <value>`: Your API key (using environment variable is recommended for security)
 - `-r, --repository <value>`: Repository path, such as `acme/api` (optional, detected when omitted)
 - `-b, --branch <value>`: Branch name (optional, detected when omitted)
-- `-p, --project <name>`: Project within a monorepo, such as `frontend`, appended to the repository path after a colon (optional)
-- `-d, --dry-run`: Run the scan and print the request body without uploading it. Needs no API key
+- `-e, --exclude <folder...>`: Folders to leave out of this scan, such as `docs` (optional, see
+  [Finding Projects](#finding-projects))
+- `-d, --dry-run`: Run the scan and print what would be uploaded, without uploading it. Needs no API key
 - `--fail-on-error`: Exit with code 1 when the scan or upload fails, instead of warning and exiting 0 (see
   [CI/CD Integration](#cicd-integration))
 - `--fail-on <severity>`: Exit with code 1 when the change adds an issue of this severity or above: `low`, `medium`,
@@ -74,7 +85,7 @@ npx depradar scan [options]
 - `-v, --version`: Show version information
 - `--verbose`: Enable verbose logging
 
-`npx depradar tree` prints the dependency tree without uploading anything.
+`npx depradar tree` prints the dependency tree of the project in the current folder, without uploading anything.
 
 ### Environment Variables
 
@@ -82,7 +93,6 @@ npx depradar scan [options]
 - `DEPRADAR_API_URL`: Where to upload results. Defaults to `https://api.depradar.com`
 - `DEPRADAR_REPOSITORY`: Repository path, used instead of detecting it. `--repository` takes precedence
 - `DEPRADAR_BRANCH`: Branch name, used instead of detecting it. `--branch` takes precedence
-- `DEPRADAR_PROJECT`: Project within a monorepo. Ignored when empty. `--project` takes precedence
 - `DEPRADAR_FAIL_ON_ERROR`: Set to `true` or `1` to exit with code 1 when the scan or upload fails, like
   `--fail-on-error`
 - `DEPRADAR_FAIL_ON`: A severity to fail the build on, like `--fail-on`, which takes precedence. Ignored when empty
@@ -95,7 +105,7 @@ npx depradar scan [options]
 
 The repository is identified by its path on the Git host, such as `acme/api` or `group/subgroup/project`, so
 repositories with the same name under different owners stay separate. Keep it the same on every scan: case is
-ignored, but a different path shows up as a different repository.
+ignored, but a different path shows up as a different repository. Repository and branch names can't contain a colon.
 
 The repository path comes from the `origin` remote, or the only remote if there is no `origin`. The branch is the
 checked-out branch. CI checkouts usually have a detached HEAD, so there the branch comes from the CI provider's
@@ -111,26 +121,59 @@ The scan stops, rather than guessing, when:
 Pass `--repository` and `--branch`, or set `DEPRADAR_REPOSITORY` and `DEPRADAR_BRANCH`, in those cases or on a CI
 system not listed above. `--dry-run` prints what was detected, and the request body, without uploading.
 
-#### Monorepos
+### Finding Projects
 
-When a repository has several lock files, scan each from its own directory and name the project with `--project` or
-`DEPRADAR_PROJECT`. The project is appended to the repository path after a colon, whether that was passed in or
-detected, so each project shows up as its own repository and counts as one towards your plan's repository limit:
+A project is a folder with its own lockfile, whatever languages it uses. The scan finds every one from the current folder down, uploads the ones that
+have changed, and shows them together under the repository:
 
-```bash
-# In a clone of acme/shop
-(cd packages/frontend && npx depradar scan --project frontend)  # reported as acme/shop:frontend
-(cd packages/api && npx depradar scan --project api)            # reported as acme/shop:api
+```
+Uploading results for acme/shop (main)
+  api       npm     310 packages  unchanged
+  apps/web  pnpm  1,598 packages  updated
+Not scanned
+  e2e-tests       ignored in DepRadar
+  examples/basic  test, example or vendored code
+See the results at https://app.depradar.com/acme/acme:shop/main
 ```
 
-Nested names such as `apps/web` are allowed. An empty `--project` stops the scan, as does a name with leading, trailing
-or repeated slashes, `.` or `..` segments, whitespace, backslashes or colons. An empty `DEPRADAR_PROJECT` is ignored,
-like the other `DEPRADAR_` variables, so the scan uploads under the bare repository.
+- A workspace that shares one lockfile is one project. So is a folder with both a `package-lock.json` and a `uv.lock`.
+- Folders whose `package.json` or `pyproject.toml` asks for packages, but that have no lockfile and aren't in a workspace,
+  are named, because they can't be scanned.
+- It looks at the files Git tracks, and new ones it doesn't ignore. A lockfile that Git ignores is only read in the folder
+  the scan runs in, and named elsewhere. Without Git, it looks through every folder except virtual environments and build
+  output.
+- In a sparse checkout, projects that aren't checked out are named and keep their last results. Projects in Git submodules
+  belong to their own repository, so scan them there.
+- Folders named `test`, `tests`, `__tests__`, `fixtures`, `__fixtures__`, `testdata`, `example`, `examples`, `vendor`,
+  `third_party` and `node_modules` are skipped, with everything below them. To scan one, run the scan from inside it.
+- `--exclude docs` leaves a folder out of one scan. To leave a project out of every scan, ignore it in DepRadar.
+- Paths are relative to the root of the Git repository, so a scan from inside `api` updates the same project as one from
+  the root.
 
-#### Runtime Detection
+If a lockfile can't be read, the scan says so and carries on with the rest. DepRadar keeps the last results for that
+project.
 
-The scan also reports the major Node.js version the project targets, shown under Runtimes & engines in the dashboard.
-It comes from the first of these in the scanned directory that names a version:
+### Python Projects
+
+A folder is read from the first of these it has: `uv.lock`, `poetry.lock`, `pylock.toml`, then its requirements files
+(`requirements.txt`, `requirements-dev.txt`, `requirements/*.txt` and similar, with any they include).
+
+What a requirements file can tell DepRadar depends on how it was made:
+
+| Kind | Example | Result |
+| --- | --- | --- |
+| Compiled with `pip-compile` or `uv pip compile` | `amqp==5.4.2` with `# via kombu` | Every package, and what brought it in |
+| Exact versions, as from `pip freeze` | `requests==2.32.3` | Every listed package, but not what brought it in |
+| Ranges, no version, or a Git or other URL | `requests>=2.0` | Listed as having no exact version, and not checked |
+
+DepRadar doesn't guess a version it can't see. To have every package checked, lock them with `uv pip compile` or
+`pip-compile`. Files with `dev`, `test`, `lint` or `docs` in their name are read as development dependencies.
+Constraints files only supply versions. If a line can't be read, the scan says which.
+
+### Runtime Detection
+
+The scan also reports the major Node.js version and the Python version each project targets, shown under Runtimes & engines in the dashboard.
+The Node.js version comes from the first of these in the project's folder that names one:
 
 1. `.nvmrc`
 2. `.node-version`
@@ -140,6 +183,8 @@ A project below the root of its Git repository, as in a monorepo, falls back to 
 Versions such as `18.17.0`, `v18`, `lts/hydrogen` and `18.x` are reported as `18`, and a range such as `^18.12 || >=20`
 as the lowest major it allows. Values that name no version, such as `node`, `lts/*` or `system`, are skipped. If no
 version is found, none is reported. `--verbose` shows where the version came from.
+
+The Python version comes from `.python-version`, or else the lowest one `requires-python` allows, such as `3.12`.
 
 ### CI/CD Integration
 
@@ -167,9 +212,16 @@ Failing open is safe because DepRadar flags a repository that stops reporting, s
 unnoticed. If you would rather have failures stop the build, pass `--fail-on-error` or set
 `DEPRADAR_FAIL_ON_ERROR=true`: every failure above then exits 1, and on GitHub Actions is annotated as an `::error`.
 
-To check what would be sent without uploading, run `npx depradar scan --dry-run`. It prints the request body as JSON,
-checked against the upload schema, and needs no API key. Besides the repository, branch and dependency graph, the body
-names the package manager (npm, pnpm, Yarn or Bun), taken from the lockfile.
+To check what would be sent without uploading, run `npx depradar scan --dry-run`. It prints everything as JSON, checked
+against the upload schema, and needs no API key. A scan sends:
+
+- the repository and branch, the branch a pull request will be merged into, and the CLI version
+- the path of each project folder, and of the folders skipped by name
+- each project's package manager, Node.js and Python versions, and packages with their versions and how they depend on
+  each other
+
+It never sends your source code, environment variables, secrets or paths outside the repository. Usernames, passwords and
+query strings are removed from URLs.
 
 ### Failing a Build on Vulnerabilities
 
@@ -178,7 +230,7 @@ This is off unless you ask for it, and works on every plan:
 | Command | Fails when |
 | --- | --- |
 | `npx depradar scan` | Never on vulnerabilities |
-| `npx depradar scan --fail-on high` | The change adds an issue rated high or above |
+| `npx depradar scan --fail-on high` | The scan brings in an issue rated high or above |
 | `npx depradar scan --fail-on high --fail-on-existing` | The branch has any open issue rated high or above |
 
 `--fail-on` alone suits pull requests, because existing issues don't block unrelated work. Adding `--fail-on-existing`
@@ -188,19 +240,22 @@ After the upload, the CLI waits for DepRadar to check the packages. If any issue
 severity and the package, advisory and fixed version of each, and exits 1:
 
 ```
+Updates 2 packages. Introduces 1 issue and fixes 4 issues.
 Found 1 new issue rated high or above
 New issues by severity: 1 critical, 1 medium
-  critical: minimist@1.2.0, GHSA-xvch-5gv4-984h, fixed in 1.2.6
-If your default branch has already fixed any of these, update your branch from it and scan again.
+  critical: minimist@1.2.0 in apps/web, GHSA-xvch-5gv4-984h, fixed in 1.2.6
 ```
 
-- **New** means not already open on the repository's default branch. An advisory published since the last scan isn't new
-  if the default branch has the same package version. An issue the default branch has fixed but yours hasn't is, so
-  update your branch. The default branch itself is compared with its previous scan.
+- On a pull request or any other branch, **new** means in a package the branch adds or changes, and not already open
+  anywhere in the repository on the default branch. An issue the default branch has fixed since doesn't count, because
+  merging won't bring it back. The CLI says how many of those there are.
+- On the default branch and other monitored branches, new means not there in the branch's previous scan.
 - With no default branch results to compare with, the scan prints a warning and passes. Scan the default branch first.
+- Projects that couldn't be read, or that your plan has no room for, are named. With `--fail-on-error` they exit 1.
 - Each severity includes everything above it. Malicious packages rank above critical, so every severity includes them.
 - Unscored advisories only count with `--fail-on low`. The severity counts always show them.
-- Advisories your team has accepted for the repository don't count.
+- Advisories your team has accepted for the project don't count.
+- If a project can't be uploaded, the others are still checked, and the CLI names the one that wasn't.
 - If the check isn't finished within 2 minutes, DepRadar can't be reached or the upload is rate limited, the scan prints
   a warning and passes. With `--fail-on-error` it exits 1 instead.
 - If only some packages couldn't be checked, the CLI says how many, and the result covers the rest.
@@ -208,16 +263,16 @@ If your default branch has already fixed any of these, update your branch from i
 
 ### Error Reports
 
-When a scan fails before anything is uploaded, for example because the project has no supported lock file, DepRadar
-doesn't hear about it. In a terminal, the CLI shows a short error report and asks whether to send it. Nothing is sent
+When a scan fails before it starts, for example because there is no supported lock file, DepRadar doesn't hear about
+it. In a terminal, the CLI shows a short error report and asks whether to send it. Nothing is sent
 unless you answer `y`, and it asks each time.
 
 In CI there is nobody to ask, so no report is sent unless you set `DEPRADAR_ERROR_REPORTS=true`.
 
 A report contains only:
 
-- an error code, such as `no_lock_file` or `lock_file_unreadable`
-- the package manager, from a fixed list
+- an error code, such as `no_lock_file` or `branch_not_detected`
+- the package manager the project seems to use instead, from a fixed list
 - the CI provider, from a fixed list
 - the CLI version
 
@@ -244,24 +299,29 @@ After scanning, visit [app.depradar.com](https://app.depradar.com) to view your 
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up the project and open a pull request. Every commit needs a [DCO](CONTRIBUTING.md#developer-certificate-of-origin) sign-off (`git commit -s`).
+Bug reports and feature requests are welcome as [issues](https://github.com/depradar/depradar-cli/issues). We don't
+accept pull requests from outside the team. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE). The `@depradar/schema` package in
-[`packages/schema`](packages/schema) is licensed under the [MIT License](packages/schema/LICENSE).
+The CLI and the `@depradar/schema` package in [`packages/schema`](packages/schema) are source available under the
+[Functional Source License 1.1](LICENSE) (FSL-1.1-ALv2). You can read, run, change and share the code for any purpose
+except offering it to others in a competing commercial product or service. Each version is also available under the
+Apache License 2.0 two years after its release.
 
-The published CLI bundles a few open source packages (such as commander, zod and yaml). The build writes their
+Versions up to 0.3.0 of the CLI were released under the Apache License 2.0, and versions up to 0.6.0 of
+`@depradar/schema` under the MIT License.
+
+The published CLI bundles a few open source packages (such as commander, smol-toml, yaml and zod). The build writes their
 licenses to `dist/THIRD_PARTY_LICENSES.txt`, which ships in the npm package.
 
 ## Trademarks
 
-DepRadar and the DepRadar logo are trademarks of Engarto Ltd. The licenses above do not grant permission to use them,
+DepRadar and the DepRadar logo are trademarks of Engarto Ltd. The license above does not grant permission to use them,
 except as needed to describe where the software comes from.
 
 ---
 
 <div align="center">
   <p>© 2025–2026 Engarto Ltd</p>
-  <p>Made with ❤️ for the open source community</p>
 </div>

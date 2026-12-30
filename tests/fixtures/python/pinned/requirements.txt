@@ -1,0 +1,7 @@
+# Written by hand
+--index-url https://user:secret@pypi.example.com/simple
+requests==2.32.3
+Typing_Extensions === 4.12.2 ; python_version < "3.13"
+flask>=3.0,<4
+numpy
+internal-lib @ https://user:secret@files.example.com/internal_lib-1.4.0-py3-none-any.whl

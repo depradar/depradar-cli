@@ -71,7 +71,7 @@ jobs:
           node dist/cli.js --help
       - name: Check bundled licenses
         run: |
-          for pkg in commander zod yaml @depradar/schema; do
+          for pkg in commander smol-toml yaml zod; do
             grep -q "^$pkg@" dist/THIRD_PARTY_LICENSES.txt || { echo "$pkg license missing"; exit 1; }
           done
       - name: Check package contents
@@ -79,3 +79,29 @@ jobs:
           npm pack --dry-run 2>&1 | tee pack.txt
           grep -q 'dist/THIRD_PARTY_LICENSES.txt' pack.txt
           npm pack --dry-run -w @depradar/schema
+
+  binary:
+    name: Linux program and Python wheel
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run build:binary
+      - name: Compare the program with the npm package
+        run: scripts/test-binary.sh
+      - name: Build the wheel
+        run: |
+          scripts/build-wheel.sh release/depradar-linux-x64
+          # Fails if a new version of Bun needs a later glibc than the wheel says it runs on
+          pipx run --spec auditwheel==6.8.2 auditwheel show release/*.whl | tee audit.txt
+          grep -q 'platform tag to "manylinux_2_17_x86_64"' audit.txt
+      - name: Run the wheel without Node.js
+        run: |
+          docker run --rm -v "$PWD/release:/release:ro" python:3.12-slim \
+            sh -c 'pip install --quiet --no-index --find-links /release depradar-cli && depradar-cli --version' | tee version.txt
+          grep -qxF "$(node -p "require('./package.json').version")" version.txt

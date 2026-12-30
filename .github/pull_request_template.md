@@ -12,4 +12,4 @@
 - [ ] Tests added or updated where it makes sense
 - [ ] README updated if commands, options or output changed
 - [ ] Changes to `packages/schema` are backwards compatible (only new optional fields)
-- [ ] Every commit is signed off (`git commit -s`), see [CONTRIBUTING.md](https://github.com/depradar/depradar-cli/blob/main/CONTRIBUTING.md#developer-certificate-of-origin)
+- [ ] Every commit is signed off (`git commit -s`)

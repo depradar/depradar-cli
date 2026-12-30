@@ -1,11 +1,10 @@
-import { PackageManager, ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
+import { ScanErrorCode, UnsupportedPackageManager } from '@depradar/schema';
 import { LogLevel, Print } from './print';
 import { isGitHubActions } from '../libs/ciProviders';
 
 /** What an error report says about a failure. Fixed codes only, never text from the project. */
 export interface ReportableFailure {
   error: ScanErrorCode;
-  packageManager?: PackageManager;
   unsupportedPackageManager?: UnsupportedPackageManager;
 }
 

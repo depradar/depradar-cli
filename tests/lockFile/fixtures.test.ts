@@ -1,6 +1,13 @@
-import { dependencyGraphSchema, DependencyGraph, ROOT_COMPONENT_ID } from '@depradar/schema';
+import { packageEdgeSchema, packageNodeSchema, ROOT_PACKAGE_ID } from '@depradar/schema';
+import { z } from 'zod';
+import { DependencyGraph } from '@/libs/languages/graphBuilder';
 import { edgeStrings, Fixture, loadFixtures, reachableFrom } from './fixtures';
 import { LogLevel, Print } from '@/utils/print';
+
+const graphSchema = z.object({
+  packages: z.array(packageNodeSchema).min(1),
+  relationships: z.array(packageEdgeSchema),
+});
 
 /**
  * Every parser against real lockfiles of the same projects, written by each supported version of
@@ -62,7 +69,7 @@ const WORKSPACES_PEER_EDGE = 'use-sync-external-store@1.5.0 -> react@19.1.0 [pee
 
 /** The graph without the edge to node-gyp and the edges inside node-gyp's own dependency tree. */
 function withoutNodeGypTree(graph: DependencyGraph): DependencyGraph {
-  const nodeGyp = graph.components.find((c) => c.name === 'node-gyp');
+  const nodeGyp = graph.packages.find((c) => c.name === 'node-gyp');
   if (!nodeGyp) return graph;
   const tree = reachableFrom(graph, nodeGyp.id);
   return {
@@ -92,28 +99,28 @@ describe.each(allFixtures.map((f) => [f.label, f] as const))('%s', (_label, fixt
   const graph = fixture.parse();
 
   it('produces a graph the server schema accepts', () => {
-    expect(dependencyGraphSchema.safeParse(graph).success).toBe(true);
+    expect(graphSchema.safeParse(graph).success).toBe(true);
   });
 
-  it('uses name@version ids and only references declared components', () => {
-    const ids = new Set(graph.components.map((c) => c.id));
-    expect(ids.size).toBe(graph.components.length);
-    for (const component of graph.components) {
-      expect(component.id).toBe(`${component.name}@${component.version}`);
+  it('uses name@version ids and only references declared packages', () => {
+    const ids = new Set(graph.packages.map((c) => c.id));
+    expect(ids.size).toBe(graph.packages.length);
+    for (const pkg of graph.packages) {
+      expect(pkg.id).toBe(`${pkg.name}@${pkg.version}`);
     }
     for (const relationship of graph.relationships) {
-      expect(relationship.from === ROOT_COMPONENT_ID || ids.has(relationship.from)).toBe(true);
+      expect(relationship.from === ROOT_PACKAGE_ID || ids.has(relationship.from)).toBe(true);
       expect(ids.has(relationship.to)).toBe(true);
       expect(relationship.from).not.toBe(relationship.to);
     }
   });
 
-  it('has one relationship per parent and child, and every component is reachable from the root', () => {
+  it('has one relationship per parent and child, and every pkg is reachable from the root', () => {
     const pairs = graph.relationships.map((r) => `${r.from} -> ${r.to}`);
     expect(new Set(pairs).size).toBe(pairs.length);
 
-    const reachable = reachableFrom(graph, ROOT_COMPONENT_ID);
-    expect(graph.components.filter((c) => !reachable.has(c.id))).toEqual([]);
+    const reachable = reachableFrom(graph, ROOT_PACKAGE_ID);
+    expect(graph.packages.filter((c) => !reachable.has(c.id))).toEqual([]);
   });
 
   it('is deterministic', () => {
@@ -135,7 +142,7 @@ describe.each(loadFixtures('basic').map((f) => [f.label, f] as const))('basic pr
   it('reports an aliased package under its real name', () => {
     // "old-ms": "npm:ms@2.0.0"
     expect(edges).toContain('(root) -> ms@2.0.0 [dependency]');
-    expect(graph.components.map((c) => c.name)).not.toContain('old-ms');
+    expect(graph.packages.map((c) => c.name)).not.toContain('old-ms');
   });
 
   it('classifies the project dependencies as prod, dev and optional', () => {
@@ -155,7 +162,7 @@ describe.each(loadFixtures('basic').map((f) => [f.label, f] as const))('basic pr
   });
 
   it('skips optional peer dependencies that are not installed', () => {
-    const names = graph.components.map((c) => c.name);
+    const names = graph.packages.map((c) => c.name);
     expect(names).not.toContain('bufferutil');
     expect(names).not.toContain('utf-8-validate');
     expect(names).not.toContain('supports-color');
@@ -165,7 +172,7 @@ describe.each(loadFixtures('basic').map((f) => [f.label, f] as const))('basic pr
     if (autoInstallsPeers(fixture)) {
       expect(edges).toContain(BASIC_PEER_EDGE);
     } else {
-      expect(graph.components.map((c) => c.name)).not.toContain('react');
+      expect(graph.packages.map((c) => c.name)).not.toContain('react');
     }
   });
 
@@ -186,8 +193,8 @@ describe.each(loadFixtures('workspaces').map((f) => [f.label, f] as const))(
     const graph = fixture.parse();
     const edges = edgeStrings(graph);
 
-    it('does not report workspace packages as components', () => {
-      const names = graph.components.map((c) => c.name);
+    it('does not report workspace packages as packages', () => {
+      const names = graph.packages.map((c) => c.name);
       expect(names).not.toContain('@fixture/app');
       expect(names).not.toContain('@fixture/utils');
       expect(names).not.toContain('fixture-workspaces');

@@ -1,9 +1,9 @@
 {
   "name": "depradar",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "Secure, simplified dependency management for developers",
   "homepage": "https://www.depradar.com",
-  "license": "Apache-2.0",
+  "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/depradar/depradar-cli.git"
@@ -38,6 +38,7 @@
   "scripts": {
     "build:schema": "npm run build -w @depradar/schema",
     "build": "npm run build:schema && tsup && node scripts/third-party-licenses.mjs",
+    "build:binary": "npm run build && node scripts/build-binary.mjs",
     "watch": "tsup --watch",
     "lint": "eslint .",
     "typecheck": "npm run build:schema && tsc --noEmit && tsc -p packages/schema",
@@ -55,7 +56,7 @@
     "dist"
   ],
   "devDependencies": {
-    "@depradar/schema": "^0.6.0",
+    "@depradar/schema": "^1.0.0",
     "@eslint/js": "^10.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.7",
@@ -63,6 +64,7 @@
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
     "jest": "^30.5.2",
+    "smol-toml": "^1.9.1",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "tsup": "^9.0.0",

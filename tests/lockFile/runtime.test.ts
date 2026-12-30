@@ -1,17 +1,10 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
-import {
-  ComponentType,
-  DependencyGraph,
-  Ecosystem,
-  RelationshipType,
-  ROOT_COMPONENT_ID,
-  snapshotCreateRequestSchema,
-} from '@depradar/schema';
-import LockFile from '@/libs/lockFile';
-import { detectNodeRuntime, findRepositoryRoot, normalizeNodeVersion } from '@/libs/lockFile/runtime';
+import LockFile from '@/libs/languages/javascript';
+import { detectNodeRuntime, normalizeNodeVersion } from '@/libs/languages/javascript/runtime';
+import { findRepositoryRoot } from '@/libs/repositoryRoot';
 import { LogLevel, Print } from '@/utils/print';
+import { addFixture, tempProject } from '../tempProject';
 import { FIXTURES_DIR, loadFixtures } from './fixtures';
 
 let log: jest.SpyInstance;
@@ -27,25 +20,14 @@ const verbose = () =>
  * A temporary Git repository (an empty `.git` folder is enough to mark the root), so a project directory never falls
  * back to files above it on the machine running the tests.
  */
-function tempRepository(files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'depradar-test-'));
-  fs.mkdirSync(path.join(dir, '.git'));
-  for (const [file, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    fs.writeFileSync(path.join(dir, file), content);
-  }
-  return dir;
-}
+const tempRepository = (files: Record<string, string>) => tempProject({ '.git/HEAD': '', ...files });
 
 /** A copy of a lockfile fixture, with extra files, inside its own temporary repository. */
 function fixtureCopy(label: string, files: Record<string, string> = {}): string {
   const dir = tempRepository(files);
-  fs.cpSync(path.join(FIXTURES_DIR, label), dir, { recursive: true });
+  addFixture(dir, label);
   return dir;
 }
-
-const runtimeNodes = (graph: DependencyGraph) => graph.components.filter((c) => c.type === ComponentType.Engine);
-const runtimeEdges = (graph: DependencyGraph) => graph.relationships.filter((r) => r.type === RelationshipType.Runtime);
 
 describe('normalizeNodeVersion', () => {
   it.each([
@@ -191,49 +173,18 @@ describe('detectNodeRuntime', () => {
 });
 
 describe('LockFile runtime', () => {
-  it.each(loadFixtures('basic').map((f) => [f.label] as const))(
-    'adds the Node.js engine and one runtime edge from the root to the graph of %s',
-    (label) => {
-      const graph = new LockFile(fixtureCopy(label, { '.nvmrc': 'v20.11.1\n' })).dependencyGraph;
+  it.each(loadFixtures('basic').map((f) => [f.label, f] as const))(
+    'reads the version beside %s, and leaves its graph alone',
+    (label, fixture) => {
+      const lockFile = new LockFile(fixtureCopy(label, { '.nvmrc': 'v20.11.1\n' }));
 
-      expect(runtimeNodes(graph)).toEqual([{ id: 'node@20', name: 'node', version: '20', type: ComponentType.Engine }]);
-      expect(runtimeEdges(graph)).toEqual([{ from: ROOT_COMPONENT_ID, to: 'node@20', type: RelationshipType.Runtime }]);
-      expect(graph.components.filter((c) => c.id === 'node@20')).toHaveLength(1);
-      expect(graph.relationships.filter((r) => r.to === 'node@20')).toHaveLength(1);
+      expect(lockFile.runtime).toEqual({ version: '20', source: '.nvmrc' });
+      expect(lockFile.dependencyGraph).toEqual(fixture.parse());
     },
   );
 
-  it('keeps the rest of the graph as the parser built it', () => {
-    const label = 'basic/npm@10.9.4';
-    const fixture = loadFixtures('basic').find((f) => f.label === label)!;
-    const graph = new LockFile(fixtureCopy(label, { '.nvmrc': '18\n' })).dependencyGraph;
-    const parsed = fixture.parse();
-
-    expect(graph.components.filter((c) => c.type !== ComponentType.Engine)).toEqual(parsed.components);
-    expect(graph.relationships.filter((r) => r.type !== RelationshipType.Runtime)).toEqual(parsed.relationships);
-  });
-
-  it('builds a request body the API accepts', () => {
-    const graph = new LockFile(fixtureCopy('basic/pnpm@9.15.9', { '.nvmrc': '18\n' })).dependencyGraph;
-    const result = snapshotCreateRequestSchema.safeParse({
-      repository: 'example',
-      branch: 'main',
-      ecosystem: Ecosystem.NPM,
-      cliVersion: '0.0.0-test',
-      graph,
-    });
-
-    expect(result.success).toBe(true);
-  });
-
-  it('adds nothing when the project declares no Node.js version', () => {
-    const label = 'basic/yarn@4.18.1';
-    const fixture = loadFixtures('basic').find((f) => f.label === label)!;
-    const graph = new LockFile(fixtureCopy(label)).dependencyGraph;
-
-    expect(runtimeNodes(graph)).toEqual([]);
-    expect(runtimeEdges(graph)).toEqual([]);
-    expect(graph).toEqual(fixture.parse());
+  it('has none when the project declares no Node.js version', () => {
+    expect(new LockFile(fixtureCopy('basic/yarn@4.18.1')).runtime).toBeUndefined();
     expect(verbose()).toContain('No Node.js version found');
   });
 
@@ -242,9 +193,7 @@ describe('LockFile runtime', () => {
     const project = path.join(repo, 'packages', 'api');
     fs.cpSync(path.join(FIXTURES_DIR, 'basic/npm@10.9.4'), project, { recursive: true });
 
-    const graph = new LockFile(project).dependencyGraph;
-
-    expect(runtimeNodes(graph).map((c) => c.id)).toEqual(['node@18']);
+    expect(new LockFile(project).runtime?.version).toBe('18');
     expect(verbose()).toContain(`Node.js 18 from ${path.join('..', '..', '.nvmrc')}`);
   });
 
