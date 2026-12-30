@@ -113,9 +113,10 @@ function warnAboutUnresolved(projects: ReadProject[]): void {
     const names = new Set(project.graphs.flatMap(({ unresolved }) => unresolved.map(({ name }) => name)));
     if (names.size === 0) continue;
     const total = names.size + packageCount(project);
+    const [have, them] = names.size === 1 ? ['has', 'it'] : ['have', 'them'];
     Print.log(
-      `${displayPath(project.path)}: ${names.size} of ${countOf(total, 'package')} ${names.size === 1 ? 'has' : 'have'} no exact version, ` +
-        "so DepRadar can't check them. Lock them with `uv pip compile` or `pip-compile`.",
+      `${displayPath(project.path)}: ${names.size} of ${countOf(total, 'package')} ${have} no exact version, ` +
+        `so DepRadar can't check ${them}. To lock every version, use \`uv pip compile\` or \`pip-compile\`.`,
       LogLevel.warn,
     );
   }

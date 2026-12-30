@@ -223,7 +223,7 @@ describe('scan', () => {
     expect(api.scan().projects).toMatchObject([{ path: '.', packageCount: 26 }]);
     expect(api.uploads()[0].graphs.map(({ ecosystem }) => ecosystem)).toEqual(['npm', 'PyPI']);
     expect(printed('info')).toMatch(/\(root\) +npm, pip +26 packages +updated/);
-    expect(printed('warn')).toContain("(root): 1 of 27 packages has no exact version, so DepRadar can't check them.");
+    expect(printed('warn')).toContain("(root): 1 of 27 packages has no exact version, so DepRadar can't check it.");
     process.chdir(originalCwd);
   });
 

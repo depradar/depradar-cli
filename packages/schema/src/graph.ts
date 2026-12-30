@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { Ecosystem, PackageManager, RelationshipType, RuntimeName } from './enums';
 
-/** `from` value marking an edge from the project itself. These edges identify its direct dependencies. */
+/**
+ * `from` value marking an edge from the project itself. These edges identify its direct dependencies, unless the graph
+ * doesn't know which those are (`knows.direct`). Then they only say which packages are for development.
+ */
 export const ROOT_PACKAGE_ID = '';
 
 export const packageNodeSchema = z.object({
