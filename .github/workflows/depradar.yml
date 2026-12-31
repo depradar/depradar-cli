@@ -3,9 +3,6 @@ name: DepRadar
 on:
   push:
     branches: [main]
-  # Weekly check-in, so a quiet repository isn't flagged as having stopped reporting
-  schedule:
-    - cron: '17 6 * * 1'
   workflow_dispatch:
 
 permissions:
