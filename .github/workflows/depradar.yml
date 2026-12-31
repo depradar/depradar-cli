@@ -3,6 +3,8 @@ name: DepRadar
 on:
   push:
     branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -10,6 +12,7 @@ permissions:
 
 jobs:
   scan:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -25,3 +28,6 @@ jobs:
         run: npx depradar@latest scan
         env:
           DEPRADAR_API_KEY: ${{ secrets.DEPRADAR_API_KEY }}
+          # Pull requests fail on any open high or critical issue, even one that is already on main. Pushes to main only report.
+          DEPRADAR_FAIL_ON: ${{ github.event_name == 'pull_request' && 'high' || '' }}
+          DEPRADAR_FAIL_ON_EXISTING: 'true'
